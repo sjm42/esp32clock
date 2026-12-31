@@ -6,6 +6,8 @@ routine dependency maintenance.
 
 ## Unreleased
 
+## 3.0.4 — 2026-12-31
+
 - A new logo in the style of `esp32multical21` and `esp32temp`: a clock face with a ring of red LEDs. It is the browser
   tab icon, served from `/logo.svg` and `/favicon.ico`, and appears in the header of the web UI.
 - The admin token can be as short as 8 characters. The minimum was 16. Existing tokens keep working.
