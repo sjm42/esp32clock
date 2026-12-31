@@ -6,6 +6,8 @@ routine dependency maintenance.
 
 ## Unreleased
 
+## 3.0.3 — 2026-12-31
+
 - OTA updates pause briefly after each flash sector, so that writing the image no longer starves the display, the web
   server, and the idle task, which triggered the task watchdog. The version being replaced does the writing, so the
   update that installs this fix can still log watchdog warnings.
