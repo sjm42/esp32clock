@@ -2,7 +2,7 @@
 
 [package]
 name = "esp32clock"
-version = "3.0.4"
+version = "3.0.5"
 authors = ["Sami J. Mäkinen <sjm@iki.fi>"]
 edition = "2024"
 resolver = "2"
@@ -31,7 +31,8 @@ anyhow = "1.0"
 # Only compile the server facilities used here; omit unused route metadata and framework tracing.
 axum = { version = "0.8", default-features = false, features = ["http1", "json", "query", "tokio"] }
 bit_reverse = "0.1"
-chrono = "0.4"
+# Only for the API of sunrise, in sun_times(). Everything else uses jiff.
+chrono = { version = "0.4", default-features = false }
 crc = "3.4"
 ds18b20 = { git = "https://github.com/sjm42/ds18b20" }
 embedded-hal = "1.0"
@@ -43,6 +44,7 @@ esp-idf-sys = { version = "0.39", features = ["binstart"] }
 http-body-util = "0.1"
 hyper = { version = "1", features = ["http1", "server"] }
 hyper-util = { version = "0.1", features = ["service", "tokio"] }
+jiff = { version = "1.1", default-features = false, features = ["std"] }
 # esp-idf-sys 0.39.0 checks for flock, which libc 0.2.192 removed on ESP-IDF.
 libc = "=0.2.191"
 one-wire-bus = { git = "https://github.com/sjm42/one-wire-bus" }

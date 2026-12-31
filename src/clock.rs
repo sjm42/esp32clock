@@ -12,8 +12,8 @@ const DEFAULT_VSCROLLD: u16 = 20;
 struct RunningState {
     lang: MyLang,
     tz: Zone,
-    sunrise_t: Option<DateTime<Utc>>,
-    sunset_t: Option<DateTime<Utc>>,
+    sunrise_t: Option<Timestamp>,
+    sunset_t: Option<Timestamp>,
     time_vscroll: Option<bool>,
     display_is_turned_off: bool,
 }
@@ -130,7 +130,7 @@ pub async fn run_clock(state: Arc<std::pin::Pin<Box<MyState>>>, pins: MyPins) ->
 
             ClockMode::WaitNtp { cnt } => {
                 let ntp = ntp.as_ref().context("NTP wait state entered without an SNTP service")?;
-                if Utc::now().year() > 2020 && ntp.get_sync_status() == sntp::SyncStatus::Completed {
+                if clock_is_set() && ntp.get_sync_status() == sntp::SyncStatus::Completed {
                     Box::pin(disp.vscroll(DEFAULT_VSCROLLD, true, &mut led_mat, "NTP OK! ")).await;
                     sleep(Duration::from_millis(500)).await;
 
@@ -169,7 +169,7 @@ pub async fn run_clock(state: Arc<std::pin::Pin<Box<MyState>>>, pins: MyPins) ->
                 let sec = local.second();
                 let min = local.minute();
                 let hour = local.hour();
-                let wday_index = local.weekday() as usize;
+                let wday_index = local.weekday().to_monday_zero_offset() as usize;
                 let wday_s = match running.lang {
                     MyLang::Eng => WEEKDAY_EN[wday_index],
                     MyLang::Fin => WEEKDAY_FI[wday_index],
@@ -182,8 +182,9 @@ pub async fn run_clock(state: Arc<std::pin::Pin<Box<MyState>>>, pins: MyPins) ->
                 let ts = format!("{hour:02}{min:02}:{sec:02} ");
 
                 if let Some(dir) = running.time_vscroll {
-                    let daylight = match (&running.sunrise_t, &running.sunset_t) {
-                        (Some(sunrise_t), Some(sunset_t)) => local > *sunrise_t && local < *sunset_t,
+                    let now = local.timestamp();
+                    let daylight = match (running.sunrise_t, running.sunset_t) {
+                        (Some(sunrise_t), Some(sunset_t)) => now > sunrise_t && now < sunset_t,
                         _ => true,
                     };
                     debug!("Daylight: {daylight}");
@@ -206,7 +207,7 @@ pub async fn run_clock(state: Arc<std::pin::Pin<Box<MyState>>>, pins: MyPins) ->
 
                 running.time_vscroll = match sec {
                     11 | 41 => {
-                        let mon_index = local.month0() as usize;
+                        let mon_index = local.month() as usize - 1;
                         let mon_s = match running.lang {
                             MyLang::Eng => MONTH_EN[mon_index],
                             MyLang::Fin => MONTH_FI[mon_index],
@@ -229,7 +230,7 @@ pub async fn run_clock(state: Arc<std::pin::Pin<Box<MyState>>>, pins: MyPins) ->
                     21 | 51 => {
                         let t = *state.temp.read().await;
                         if t > NO_TEMP && state.config.mqtt_enable {
-                            if *state.temp_t.read().await < local.timestamp() - 3600 {
+                            if *state.temp_t.read().await < local.timestamp().as_second() - 3600 {
                                 *state.reset.write().await = true;
                                 None
                             } else {
@@ -277,24 +278,44 @@ async fn show_reset_status(
     }
 }
 
-fn local_now(tz: &Zone) -> anyhow::Result<DateTime<FixedOffset>> {
-    let now = Utc::now();
-    let offset = FixedOffset::east_opt(tz.offset_s(now.timestamp())).context("Invalid UTC offset")?;
-    Ok(now.with_timezone(&offset))
+/// The current time. `Timestamp::now()` can panic with an error message, which would link all of jiff's error texts and
+/// make the firmware 90 KB larger.
+pub(crate) fn utc_now() -> Timestamp {
+    Timestamp::try_from(SystemTime::now()).unwrap_or_default()
+}
+
+/// Whether the time has been set since power-on.
+pub(crate) fn clock_is_set() -> bool {
+    Offset::UTC.to_datetime(utc_now()).year() > 2020
+}
+
+fn local_now(tz: &Zone) -> anyhow::Result<ZonedDateTime> {
+    let now = utc_now();
+    let offset = Offset::from_seconds(tz.offset_s(now.as_second()))
+        .ok()
+        .context("Invalid UTC offset")?;
+    Ok(now.to_zoned_datetime(TimeZone::fixed(offset)))
+}
+
+/// Sunrise and sunset on a local date, if there are any. The sunrise crate uses chrono types, which stay in here.
+fn sun_times(lat: f32, lon: f32, date: Date) -> anyhow::Result<(Option<Timestamp>, Option<Timestamp>)> {
+    let coords = sunrise::Coordinates::new(lat as f64, lon as f64)
+        .context("Invalid sunrise coordinates in saved configuration")?;
+    let date = chrono::NaiveDate::from_ymd_opt(date.year().into(), date.month() as u32, date.day() as u32)
+        .context("Invalid date")?;
+    let solarday = sunrise::SolarDay::new(coords, date);
+    let time = |event| {
+        let time = solarday.event_time(event)?;
+        Timestamp::from_second(time.timestamp()).ok()
+    };
+    Ok((time(sunrise::SolarEvent::Sunrise), time(sunrise::SolarEvent::Sunset)))
 }
 
 fn build_running_state(state: &Arc<std::pin::Pin<Box<MyState>>>) -> anyhow::Result<RunningState> {
     let lang = state.config.lang.to_owned();
     let tz = state.tz.to_owned();
 
-    let (lat, lon) = (state.config.lat, state.config.lon);
-    let local_t = local_now(&tz)?;
-
-    let coords = sunrise::Coordinates::new(lat as f64, lon as f64)
-        .context("Invalid sunrise coordinates in saved configuration")?;
-    let solarday = sunrise::SolarDay::new(coords, local_t.date_naive());
-    let sunrise_t = solarday.event_time(sunrise::SolarEvent::Sunrise);
-    let sunset_t = solarday.event_time(sunrise::SolarEvent::Sunset);
+    let (sunrise_t, sunset_t) = sun_times(state.config.lat, state.config.lon, local_now(&tz)?.date())?;
 
     Ok(RunningState {
         lang,

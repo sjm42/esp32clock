@@ -6,7 +6,11 @@ routine dependency maintenance.
 
 ## Unreleased
 
+## 3.0.5 — 2026-12-31
+
 - The build needs no git checkout, and no longer runs `git` for values that the firmware never used.
+- Replaced the unmaintained date and time library chrono with jiff. Only the sunrise and sunset calculation still needs
+  chrono.
 
 ## 3.0.4 — 2026-12-31
 

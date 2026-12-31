@@ -22,7 +22,7 @@ pub async fn run_mqtt(state: Arc<Pin<Box<MyState>>>) -> anyhow::Result<()> {
 
     loop {
         // we wait for WiFi and NTP to settle
-        if *state.wifi_up.read().await && Utc::now().year() > 2020 {
+        if *state.wifi_up.read().await && clock_is_set() {
             break;
         }
         sleep(Duration::from_secs(10)).await;
@@ -148,7 +148,7 @@ async fn event_loop(
                     Ok(t) => {
                         info!("Got temp: {t:?}");
                         *state.temp.write().await = t.temperature;
-                        *state.temp_t.write().await = Utc::now().timestamp();
+                        *state.temp_t.write().await = utc_now().as_second();
                     }
                 }
                 continue;

@@ -244,8 +244,7 @@ fn restart_soon(state: SharedState) {
 }
 
 async fn status(State(state): State<SharedState>, headers: HeaderMap) -> Reply {
-    let utc = Utc::now();
-    let now = utc.timestamp();
+    let now = utc_now().as_second();
     let mqtt_enabled = state.config.mqtt_enable && !state.ap_mode;
     let sensor_enabled = state.config.sensor_enable && !state.ap_mode;
     let received_at = *state.temp_t.read().await;
@@ -279,7 +278,7 @@ async fn status(State(state): State<SharedState>, headers: HeaderMap) -> Reply {
         })),
         "uptime_s": state.boot_instant.elapsed().as_secs(),
         "utc": now,
-        "utc_offset_s": (utc.year() > 2020).then(|| state.tz.offset_s(now)),
+        "utc_offset_s": clock_is_set().then(|| state.tz.offset_s(now)),
         "address": *state.ip_addr.read().await,
         "network_up": *state.wifi_up.read().await,
         "setup": state.ap_mode,
