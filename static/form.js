@@ -1,7 +1,7 @@
 // form.js for esp32clock
 
 const TOKEN_KEY = "esp32clock-token";
-const PAGES = {"/": "overview", "/settings": "settings", "/maintenance": "maintenance"};
+const PAGES = {"/": "overview", "/settings": "settings", "/manage": "manage"};
 const AREAS = /^(Africa|America|Antarctica|Arctic|Asia|Atlantic|Australia|Europe|Indian|Pacific)\//;
 const el = (id) => document.getElementById(id);
 const forms = document.forms;

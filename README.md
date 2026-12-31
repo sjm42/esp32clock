@@ -191,7 +191,7 @@ cargo build -r --no-default-features --features esp32c3,ws2812
 **Overview** (`/`) shows the clock's local time, recent outdoor temperature from MQTT, the latest local sensor
 reading, and a Device card with the firmware version, active OTA slot, bootloader rollback support, and memory use.
 The message form is on the same page. **Settings** (`/settings`) holds the clock and network configuration. **Manage**
-(`/maintenance`) provides firmware updates, restart, and factory reset. Update progress appears on every tab while the
+(`/manage`) provides firmware updates, restart, and factory reset. Update progress appears on every tab while the
 clock is writing firmware.
 
 The time zone field suggests every zone of the tz database. A city alone, such as `tallinn`, works too, and so does a

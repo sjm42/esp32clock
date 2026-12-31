@@ -107,7 +107,7 @@ pub async fn run_api_server(state: SharedState) -> anyhow::Result<()> {
     let app = Router::new()
         .route("/", asset!("index.html", "text/html; charset=utf-8"))
         .route("/settings", asset!("index.html", "text/html; charset=utf-8"))
-        .route("/maintenance", asset!("index.html", "text/html; charset=utf-8"))
+        .route("/manage", asset!("index.html", "text/html; charset=utf-8"))
         .route("/favicon.ico", asset!("favicon.ico", "image/vnd.microsoft.icon"))
         .route("/form.js", asset!("form.js", "text/javascript; charset=utf-8"))
         .route("/zones.js", asset!("zones.js", "text/javascript; charset=utf-8"))
