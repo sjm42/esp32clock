@@ -3,7 +3,7 @@
 ## Project Structure & Module Organization
 - `src/bin/esp32clock.rs`: firmware entrypoint and task orchestration.
 - `src/*.rs`: core modules (`clock`, `display`, `wifi`, `mqtt`, `apiserver`, `config`, `state`, `onewire`, `ota`, `timezone`, `version`, `font`, `ws2812`).
-- `static/`: web UI served by the API server (`index.html`, `form.js`, `index.css`, `favicon.ico`). It uses only the REST API.
+- `static/`: web UI served by the API server (`index.html`, `form.js`, `index.css`, `logo.svg`). It uses only the REST API.
 - `src/zones.rs`: generated time zone table. Update with `./make_zones.py > src/zones.rs`.
 - `pics/`: hardware/demo images for docs.
 - Build and platform config: `Cargo.toml`, `.cargo/config.toml`, `build.rs`, `partitions.csv`, `sdkconfig.defaults`.

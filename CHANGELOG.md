@@ -6,6 +6,9 @@ routine dependency maintenance.
 
 ## Unreleased
 
+- A new logo in the style of `esp32multical21` and `esp32temp`: a clock face with a ring of red LEDs. It is the browser
+  tab icon, served from `/logo.svg` and `/favicon.ico`, and appears in the header of the web UI.
+
 ## 3.0.3 — 2026-12-31
 
 - OTA updates pause briefly after each flash sector, so that writing the image no longer starves the display, the web

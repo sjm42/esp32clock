@@ -53,6 +53,16 @@ body {
   gap: 12px 24px;
 }
 
+.identity {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.identity img {
+  flex: none;
+}
+
 .identity h1 {
   margin-bottom: 0;
 }

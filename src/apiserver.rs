@@ -108,7 +108,9 @@ pub async fn run_api_server(state: SharedState) -> anyhow::Result<()> {
         .route("/", asset!("index.html", "text/html; charset=utf-8"))
         .route("/settings", asset!("index.html", "text/html; charset=utf-8"))
         .route("/manage", asset!("index.html", "text/html; charset=utf-8"))
-        .route("/favicon.ico", asset!("favicon.ico", "image/vnd.microsoft.icon"))
+        .route("/logo.svg", asset!("logo.svg", "image/svg+xml"))
+        // For browsers that ask for it without reading the page.
+        .route("/favicon.ico", asset!("logo.svg", "image/svg+xml"))
         .route("/form.js", asset!("form.js", "text/javascript; charset=utf-8"))
         .route("/zones.js", asset!("zones.js", "text/javascript; charset=utf-8"))
         .route("/index.css", asset!("index.css", "text/css; charset=utf-8"))

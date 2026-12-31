@@ -31,7 +31,7 @@ fn build_static_assets(out_dir: &Path) -> anyhow::Result<()> {
     compress_asset("static/index.html", out_dir.join("index.html.gz"))?;
     compress_asset("static/form.js", out_dir.join("form.js.gz"))?;
     compress_asset("static/index.css", out_dir.join("index.css.gz"))?;
-    compress_asset("static/favicon.ico", out_dir.join("favicon.ico.gz"))?;
+    compress_asset("static/logo.svg", out_dir.join("logo.svg.gz"))?;
 
     // The page offers the same zones that the firmware knows. Names and rules hold no quotes or backslashes.
     println!("cargo:rerun-if-changed=src/zones.rs");
