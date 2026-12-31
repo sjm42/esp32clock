@@ -186,7 +186,7 @@ pub async fn run_clock(state: Arc<std::pin::Pin<Box<MyState>>>, pins: MyPins) ->
                         (Some(sunrise_t), Some(sunset_t)) => local > *sunrise_t && local < *sunset_t,
                         _ => true,
                     };
-                    info!("Daylight: {daylight}");
+                    debug!("Daylight: {daylight}");
 
                     for i in 0..8 {
                         let intensity = if daylight {

@@ -10,6 +10,8 @@ routine dependency maintenance.
   server, and the idle task, which triggered the task watchdog. The version being replaced does the writing, so the
   update that installs this fix can still log watchdog warnings.
 - The Manage tab moved from `/maintenance` to `/manage`, to match its name. Update any bookmarks.
+- The serial log is quieter. It no longer lists page loads and status polls, only HTTP requests that may change
+  something. The repeated lines about daylight, sensor polling, MQTT topics, and the start of each ping are gone too.
 
 ## 3.0.2 — 2026-12-31
 

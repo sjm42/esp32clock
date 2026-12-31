@@ -210,7 +210,7 @@ async fn pinger(state: Arc<std::pin::Pin<Box<MyState>>>) -> anyhow::Result<()> {
         if let Some(ping_ip) = ping_ip {
             let if_idx = *state.if_index.read().await;
             if if_idx > 0 {
-                tracing::log::info!("Starting ping {ping_ip} (if_idx {if_idx})");
+                tracing::log::debug!("Starting ping {ping_ip} (if_idx {if_idx})");
                 let conf = ping::Configuration {
                     count: 2,
                     interval: Duration::from_millis(500),

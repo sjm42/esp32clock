@@ -99,13 +99,13 @@ pub async fn poll_sensor(
 
     loop {
         sleep(Duration::from_secs(60)).await;
-        info!("Polling 1-wire sensors");
+        debug!("Polling 1-wire sensors");
 
         let read_result = Box::pin(measure_temperature(&mut one_wire_bus, onewire_addr, 5)).await;
 
         match read_result {
             Ok(meas) => {
-                info!("Onewire response {onewire_addr:?}:\n{meas:#?}");
+                debug!("Onewire response {onewire_addr:?}: {meas}");
                 *state.meas.write().await = meas;
                 *state.meas_updated.write().await = true;
                 Box::pin(state.pulse_led(Duration::from_millis(150))).await.ok();

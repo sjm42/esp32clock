@@ -137,7 +137,7 @@ async fn event_loop(
             details: _,
         } = notification.payload()
         {
-            info!("Rcvd topic: {topic}");
+            debug!("Rcvd topic: {topic}");
             Box::pin(state.pulse_led(Duration::from_millis(300))).await.ok();
 
             if topic == temp_topic {

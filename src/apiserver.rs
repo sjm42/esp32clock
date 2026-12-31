@@ -159,7 +159,12 @@ pub async fn run_api_server(state: SharedState) -> anyhow::Result<()> {
 async fn during_update(State(state): State<SharedState>, request: Request, next: Next) -> Response {
     let cnt = state.api_cnt.fetch_add(1, Relaxed);
     let path = request.uri().path();
-    info!("#{cnt} {} {path}", request.method());
+    // An open web page polls the status, so only requests that may change something are logged by default.
+    if request.method().is_safe() {
+        debug!("#{cnt} {} {path}", request.method());
+    } else {
+        info!("#{cnt} {} {path}", request.method());
+    }
     if state.updating.load(Relaxed) && path != "/api/v1/status" {
         return ApiError(StatusCode::SERVICE_UNAVAILABLE, "The firmware is being updated".into()).into_response();
     }
