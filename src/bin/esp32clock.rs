@@ -40,13 +40,13 @@ pub static esp_app_desc: esp_idf_sys::esp_app_desc_t = esp_idf_sys::esp_app_desc
     reserv2: [0; 18],
 };
 
-const fn c_text<const N: usize>(text: &str) -> [std::ffi::c_char; N] {
+const fn c_text<const N: usize>(text: &str) -> [libc::c_char; N] {
     let bytes = text.as_bytes();
     assert!(bytes.len() < N);
     let mut field = [0; N];
     let mut index = 0;
     while index < bytes.len() {
-        field[index] = bytes[index] as _;
+        field[index] = bytes[index] as libc::c_char;
         index += 1;
     }
     field

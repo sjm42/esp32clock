@@ -724,9 +724,9 @@ dependencies = [
 
 [[package]]
 name = "esp-idf-hal"
-version = "0.47.0"
+version = "0.48.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "52353908ed84c0290500557d7097ebf95985a6a9c98ea89cfb1ff9606ff7608f"
+checksum = "d5995e088a0fa48da266680c05cfdb2ce4893816a0cb9c8b5823fbef77f23407"
 dependencies = [
  "atomic-waker",
  "embassy-sync",
@@ -747,12 +747,14 @@ dependencies = [
 
 [[package]]
 name = "esp-idf-svc"
-version = "0.53.0"
+version = "0.54.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "80528df10e8ee316043f0a53bcbec3126a217168813afdcae11078a5f34e60c9"
+checksum = "f65a5464cf919ed71d9d399a633c7b61567621fa7cdd27dfa896f4e4cfaab5a8"
 dependencies = [
  "embassy-futures",
+ "embassy-sync",
  "embedded-hal-async",
+ "embedded-io-async",
  "embedded-svc",
  "embuild",
  "enumset",
@@ -766,9 +768,9 @@ dependencies = [
 
 [[package]]
 name = "esp-idf-sys"
-version = "0.38.1"
+version = "0.39.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "77deab475cab0b375e20c7450b0d265f928480af712214c84e848df0f57c29f4"
+checksum = "dc72d57cd60c8734ecd3096fde21c27bd18387db7918763fc8c7ef68667ecf03"
 dependencies = [
  "anyhow",
  "build-time",
@@ -788,7 +790,7 @@ dependencies = [
 
 [[package]]
 name = "esp32clock"
-version = "3.0.1"
+version = "3.0.2"
 dependencies = [
  "anyhow",
  "axum",
@@ -807,6 +809,7 @@ dependencies = [
  "http-body-util",
  "hyper",
  "hyper-util",
+ "libc",
  "max7219",
  "one-wire-bus",
  "postcard",
@@ -1209,9 +1212,9 @@ checksum = "a4933f3f57a8e9d9da04db23fb153356ecaf00cbd14aee46279c33dc80925c37"
 
 [[package]]
 name = "libc"
-version = "0.2.192"
+version = "0.2.191"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8cccbe505377e09edd634cc071be482879f2a2c6e8503a71693da34dba924308"
+checksum = "65cd87c9a6d60536580b316ad985726104730a5151c99845f2490428ef91240a"
 
 [[package]]
 name = "libloading"
@@ -1543,15 +1546,15 @@ dependencies = [
 
 [[package]]
 name = "rustix"
-version = "1.1.7"
+version = "1.1.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "78fc28619c8989d5a51b5e9d2aa50debdfbb0ede0659b117f31a1bf800072f51"
+checksum = "e5e76742e5294153d4dde1207dbec5bdd81eef6fabdc0d2118babadabfd858aa"
 dependencies = [
  "bitflags 2.13.4",
  "errno",
  "libc",
  "linux-raw-sys 0.12.1",
- "windows-sys 0.101.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -1907,7 +1910,7 @@ dependencies = [
  "fastrand",
  "getrandom",
  "once_cell",
- "rustix 1.1.7",
+ "rustix 1.1.6",
  "windows-sys 0.61.2",
 ]
 
@@ -2315,15 +2318,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ae137229bcbd6cdf0f7b80a31df61766145077ddf49416a728b02cb3921ff3fc"
 dependencies = [
  "windows-link 0.2.1",
-]
-
-[[package]]
-name = "windows-sys"
-version = "0.101.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "eed2df9f5f458664c87437f6758f0d93085b06433bf66b2b84c23c19f3d2012c"
-dependencies = [
- "windows-link 0.101.0",
 ]
 
 [[package]]

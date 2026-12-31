@@ -1,5 +1,52 @@
 #!/bin/sh
-set -e
-set -x
-exec cargo run -r -- --baud 921600
+# Build and flash an ESP32-C3 clock with its project bootloader and partition table.
+set -eu
+cd "$(dirname "$0")"
+
+usage() {
+    echo "Usage: ./flash [c3|max7219|ws2812] [--erase]"
+    echo "Set ESPFLASH_PORT to the board's serial port. --erase clears all flash, including settings."
+}
+
+backend=
+erase=
+for argument do
+    case "$argument" in
+        c3|max7219|ws2812)
+            if [ -n "$backend" ]; then
+                usage >&2
+                exit 2
+            fi
+            backend=$argument
+            ;;
+        --erase) erase=1 ;;
+        -h|--help) usage; exit 0 ;;
+        *) usage >&2; exit 2 ;;
+    esac
+done
+: "${ESPFLASH_PORT:?Set it to the board, see /dev/serial/by-id/}"
+
+target=riscv32imc-esp-espidf
+target_dir=${CARGO_TARGET_DIR:-target}
+set -- --release --target "$target" --target-dir "$target_dir"
+if [ "$backend" = ws2812 ]; then
+    set -- "$@" --no-default-features --features esp32c3,ws2812
+fi
+MCU=esp32c3 cargo build "$@"
+
+dir=$target_dir/$target/release
+firmware=$dir/esp32clock
+bootloader=$dir/build/bootloader.bin
+[ -s "$bootloader" ] || bootloader=$dir/bootloader.bin
+if [ ! -s "$bootloader" ] || [ ! -s "$firmware" ] || [ ! -s partitions.csv ]; then
+    echo "Missing firmware or bootloader in $dir, or missing partitions.csv." >&2
+    exit 1
+fi
+
+if [ -n "$erase" ]; then
+    espflash erase-flash --chip esp32c3 --port "$ESPFLASH_PORT"
+fi
+exec espflash flash --chip esp32c3 --port "$ESPFLASH_PORT" --flash-size 4mb --flash-mode dio --flash-freq 80mhz \
+    --bootloader "$bootloader" --partition-table partitions.csv --target-app-partition ota_0 --erase-parts otadata \
+    "$firmware"
 # EOF

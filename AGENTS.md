@@ -10,10 +10,10 @@
 
 ## Build, Test, and Development Commands
 - `cargo build -r`: build release firmware for the configured ESP target.
-- `./flash`: build, flash, and open serial monitor (`cargo run -r -- --baud 921600`).
-- `./flash_ws2812`: build, flash, and open serial monitor for the WS2812 backend.
+- `./flash`: build and flash the MAX7219 firmware to `ESPFLASH_PORT`. Pass `--erase` to clear all flash, including settings.
+- `./flash ws2812` or `./flash_ws2812`: build and flash the WS2812 firmware with the same options.
 - `./test_host`: run the tests that need no hardware.
-- `flash_runner`: Cargo runner behind the flash scripts. It installs the bootloader of this build, which rollback needs.
+- `flash_runner`: runner for `cargo run`. It installs the rollback bootloader and opens the serial monitor.
 - `./make_ota_image`: build and generate OTA artifact `firmware.bin`.
 - `./make_ota_image_ws2812`: build and generate WS2812 OTA artifact `firmware_ws2812.bin`.
 - `cargo clippy --all-targets`: lint the default MAX7219 build.

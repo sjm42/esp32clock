@@ -161,17 +161,14 @@ function showStatus(next) {
     showClock();
     showTemperature("outdoor", status.outdoor_temperature_c, status.mqtt_enabled, "From MQTT");
     showTemperature("sensor", status.sensor_temperature_c, status.sensor_enabled, "Last DS18B20 reading");
+    const kb = (bytes) => `${Math.round(bytes / 1024)} KiB`;
     showFacts("status", {
         Address: status.network_up ? status.address : "Offline",
         Display: `${status.display.toUpperCase()} · ${status.display_enabled ? "Enabled" : "Off"}`,
         Firmware: status.firmware,
+        "Active OTA slot": status.slot,
+        "Bootloader rollback": status.rollback ? "Supported" : "USB flash required",
         Uptime: duration(status.uptime_s),
-    });
-    const kb = (bytes) => `${Math.round(bytes / 1024)} KiB`;
-    showFacts("firmware-status", {
-        Firmware: status.firmware,
-        "Active slot": status.slot,
-        Rollback: status.rollback ? "Available" : "Install the rollback bootloader over USB",
         "Free memory": `${kb(status.memory.free)} · lowest ${kb(status.memory.lowest_free)}`,
         "Largest free block": kb(status.memory.largest_block),
     });

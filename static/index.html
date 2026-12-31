@@ -34,11 +34,15 @@
 <nav class="tabs" aria-label="Clock pages">
     <a href="/" data-page-link aria-current="page">Overview</a>
     <a href="/settings" data-page-link>Settings</a>
-    <a href="/maintenance" data-page-link>Maintenance</a>
+    <a href="/maintenance" data-page-link>Manage</a>
 </nav>
 
 <main>
 <p id="status-error" class="form-status is-error" role="status" hidden></p>
+<div id="ota-status" class="form-status is-busy" hidden>
+    <p id="ota-detail" role="status"></p>
+    <progress id="ota-progress" max="100" aria-label="Firmware update progress"></progress>
+</div>
 <p id="open-warning" class="form-status" hidden>Anyone on this network can change the clock.
     <a href="/settings#admin_token" data-page-link>Set an admin token</a>.</p>
 
@@ -159,15 +163,7 @@
 </section>
 
 <section class="page" id="maintenance" hidden>
-    <article class="panel">
-        <h2>Maintenance</h2>
-        <dl id="firmware-status"></dl>
-        <div id="ota-status" hidden>
-            <p id="ota-detail"></p>
-            <progress id="ota-progress" max="100" aria-label="Firmware update progress"></progress>
-        </div>
-        <p data-locked hidden>Unlock above to update or restart the clock.</p>
-    </article>
+    <p class="panel" data-locked hidden>Unlock above to update, restart, or reset the clock.</p>
     <article class="panel" data-admin hidden>
         <h2>Firmware update</h2>
         <form name="firmware">

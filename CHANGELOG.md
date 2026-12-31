@@ -6,6 +6,16 @@ routine dependency maintenance.
 
 ## Unreleased
 
+## 3.0.2 — 2026-12-31
+
+- USB flashing follows the `esp32temp` workflow. Set `ESPFLASH_PORT` to choose the device, use `./flash` for MAX7219
+  or `./flash ws2812` for WS2812, and open the serial monitor separately. Pass `--erase` for a full flash erase,
+  including saved settings. The default flash preserves settings and installs the rollback bootloader.
+- Updated the ESP-IDF Rust crates so the WiFi driver sets the task stack size required by ESP-IDF 6.1.1. This fixes
+  a startup reboot loop after WiFi task creation failed with `ESP_ERR_NO_MEM`.
+- The Device card on Overview shows the firmware version, active OTA slot, bootloader rollback support, and memory
+  details. The Manage tab holds firmware, restart, and reset controls. Update progress appears on every tab.
+
 ## 3.0.1 — 2026-12-31
 
 ### Upgrading from 2.x

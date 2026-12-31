@@ -2,7 +2,7 @@
 
 [package]
 name = "esp32clock"
-version = "3.0.1"
+version = "3.0.2"
 authors = ["Sami J. Mäkinen <sjm@iki.fi>"]
 edition = "2024"
 resolver = "2"
@@ -36,12 +36,15 @@ crc = "3.4"
 ds18b20 = { git = "https://github.com/sjm42/ds18b20" }
 embedded-hal = "1.0"
 embedded-svc = { version = "0.29" }
-esp-idf-hal = "0.47"
-esp-idf-svc = { version = "0.53", features = ["alloc", "experimental"] }
-esp-idf-sys = { version = "0.38", features = ["binstart"] }
+esp-idf-hal = "0.48"
+# 0.54.2 initializes the WiFi task stack size on ESP-IDF 6.1.1.
+esp-idf-svc = { version = "0.54.2", features = ["alloc", "experimental"] }
+esp-idf-sys = { version = "0.39", features = ["binstart"] }
 http-body-util = "0.1"
 hyper = { version = "1", features = ["http1", "server"] }
 hyper-util = { version = "0.1", features = ["service", "tokio"] }
+# esp-idf-sys 0.39.0 checks for flock, which libc 0.2.192 removed on ESP-IDF.
+libc = "=0.2.191"
 one-wire-bus = { git = "https://github.com/sjm42/one-wire-bus" }
 postcard = { version = "1.1", features = ["alloc", "use-crc"] }
 serde = "1.0"
