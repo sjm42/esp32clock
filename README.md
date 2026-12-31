@@ -200,7 +200,7 @@ takes effect with the next firmware. A rule cannot express one-off exceptions to
 
 ### Admin token
 
-Without an admin token, anyone on the same network can change the clock. Set a token of 16 to 128 characters in
+Without an admin token, anyone on the same network can change the clock. Set a token of 8 to 128 characters in
 Settings under Access. Use **Unlock** in the header to view settings, send messages, or use maintenance commands.
 **Lock** clears the token from the browser tab. Overview and the status API are public. The page uses plain HTTP,
 so enter the token on a trusted local network. If you lose it, hold the button for a factory reset.

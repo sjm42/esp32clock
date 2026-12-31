@@ -305,13 +305,13 @@ async fn change_settings(State(state): State<SharedState>, request: Request) -> 
         None => state.admin_token,
         Some(Value::String(token)) if token.is_empty() => None,
         Some(Value::String(token))
-            if (16..=128).contains(&token.len()) && token.bytes().all(|b| b.is_ascii_graphic()) =>
+            if (8..=128).contains(&token.len()) && token.bytes().all(|b| b.is_ascii_graphic()) =>
         {
             Some(token_hash(&token))
         }
         Some(_) => {
             return Err(ApiError::invalid(
-                "The admin token must have 16 to 128 printable ASCII characters without spaces",
+                "The admin token must have 8 to 128 printable ASCII characters without spaces",
             ));
         }
     };
