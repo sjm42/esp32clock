@@ -6,6 +6,10 @@ routine dependency maintenance.
 
 ## Unreleased
 
+- OTA updates pause briefly after each flash sector, so that writing the image no longer starves the display, the web
+  server, and the idle task, which triggered the task watchdog. The version being replaced does the writing, so the
+  update that installs this fix can still log watchdog warnings.
+
 ## 3.0.2 — 2026-12-31
 
 - USB flashing follows the `esp32temp` workflow. Set `ESPFLASH_PORT` to choose the device, use `./flash` for MAX7219

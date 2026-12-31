@@ -35,6 +35,10 @@ const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(200);
 const DOWNLOAD_BUFFER: usize = 4096;
 const WORKER_STACK_BYTES: usize = 8 * 1024;
 const RESTART_DELAY: Duration = Duration::from_secs(2);
+/// Erasing and writing flash keeps the only core busy. A pause after each flash sector lets the lower-priority main
+/// task run the display and the web server, and the idle task feed the task watchdog.
+const PAUSE_EVERY: usize = 4096;
+const PAUSE: Duration = Duration::from_millis(10);
 /// `CONFIG_BOOTLOADER_PROJECT_VER` of the first bootloader from this project, which is also the first with rollback.
 const ROLLBACK_BOOTLOADER: u32 = 2;
 
@@ -161,9 +165,15 @@ fn write(
     let mut ota = EspOta::new()?;
     // Erases as the image arrives.
     let mut update = ota.initiate_update_with_known_size(sys::OTA_WITH_SEQUENTIAL_WRITES as usize)?;
+    let mut since_pause = 0;
     let mut store = |bytes: &[u8]| -> anyhow::Result<()> {
         update.write(bytes).context("Could not write the firmware to flash")?;
         state.ota_written.fetch_add(bytes.len() as u32, Relaxed);
+        since_pause += bytes.len();
+        if since_pause >= PAUSE_EVERY {
+            since_pause = 0;
+            std::thread::sleep(PAUSE);
+        }
         Ok(())
     };
     store(&header.0)?;
