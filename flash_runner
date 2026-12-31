@@ -1,0 +1,14 @@
+#!/bin/sh
+# Cargo runner: flash over USB with the bootloader of this build, which supports rollback, and open the monitor.
+set -eu
+firmware=${1:?Usage: flash_runner <firmware ELF> [espflash options]}
+shift
+# The newest one belongs to this build.
+bootloader=$(ls -t "$(dirname "$firmware")"/build/esp-idf-sys*/out/build/bootloader/bootloader.bin \
+    "$(dirname "$firmware")"/build/esp-idf-sys/*/out/build/bootloader/bootloader.bin 2>/dev/null | head -n 1)
+if [ -z "$bootloader" ]; then
+    echo "No ESP-IDF bootloader found next to $firmware. Build the firmware first." >&2
+    exit 1
+fi
+exec espflash flash --monitor --flash-size 4mb --bootloader "$bootloader" \
+    --partition-table "$(dirname "$0")/partitions.csv" --erase-parts otadata "$@" "$firmware"

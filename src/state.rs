@@ -1,5 +1,7 @@
 // state.rs
 
+use std::sync::atomic::AtomicBool;
+
 use esp_idf_hal::{gpio::AnyOutputPin, spi::SPI2};
 use esp_idf_svc::nvs;
 use one_wire_bus::Address;
@@ -23,9 +25,12 @@ pub struct MyPins {
 pub struct MyState {
     pub ap_mode: bool,
     pub config: MyConfig,
+    pub admin_token: Option<TokenHash>,
     pub onewire_addr: Address,
-    pub tz: Tz,
+    pub tz: Zone,
     pub ota_slot: String,
+    /// The bootloader returns to the previous firmware if a new one does not work.
+    pub rollback: bool,
     pub boot_instant: std::time::Instant,
 
     pub api_cnt: AtomicU32,
@@ -47,24 +52,34 @@ pub struct MyState {
     pub reset_display: RwLock<ResetDisplayState>,
 
     pub reset: RwLock<bool>,
+
+    /// The running firmware is new, and is confirmed once it serves the API.
+    pub unconfirmed: AtomicBool,
+    /// While set, nothing but the update and the button restarts the device.
+    pub updating: AtomicBool,
+    pub ota_written: AtomicU32,
+    /// Zero if the size of the image is not known.
+    pub ota_total: AtomicU32,
 }
 
 impl MyState {
     pub fn new(
         ap_mode: bool,
-        config: MyConfig,
+        stored: Stored,
         nvs: nvs::EspNvs<nvs::NvsDefault>,
         onewire_addr: Address,
-        tz: Tz,
-        ota_slot: String,
+        tz: Zone,
+        (ota_slot, unconfirmed): (String, bool),
         activity_led: gpio::PinDriver<'static, gpio::Output>,
     ) -> Self {
         MyState {
             ap_mode,
-            config,
+            config: stored.config,
+            admin_token: stored.admin_token,
             onewire_addr,
             tz,
             ota_slot,
+            rollback: ota::bootloader_has_rollback(),
             boot_instant: std::time::Instant::now(),
 
             api_cnt: 0.into(),
@@ -84,6 +99,11 @@ impl MyState {
             msg: RwLock::new(None),
             reset_display: RwLock::new(ResetDisplayState::None),
             reset: RwLock::new(false),
+
+            unconfirmed: unconfirmed.into(),
+            updating: false.into(),
+            ota_written: 0.into(),
+            ota_total: 0.into(),
         }
     }
 
@@ -109,6 +129,18 @@ impl MyState {
         self.led_on().await?;
         sleep(duration).await;
         self.led_off().await
+    }
+
+    /// Fits the eight characters of the display.
+    pub fn update_progress(&self) -> String {
+        let (written, total) = (
+            self.ota_written.load(Ordering::Relaxed),
+            self.ota_total.load(Ordering::Relaxed),
+        );
+        match (u64::from(written) * 100).checked_div(u64::from(total)) {
+            Some(percent) => format!("OTA {:3}%", percent.min(100)),
+            None => format!("OTA{:4}K", written / 1024),
+        }
     }
 
     pub async fn request_ap_mode_on_next_boot(&self) -> anyhow::Result<()> {

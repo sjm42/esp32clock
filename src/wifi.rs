@@ -88,6 +88,11 @@ impl WifiLoop {
 
         Box::pin(self.configure(&mut wifi)).await?;
 
+        if self.state.unconfirmed.load(Ordering::Relaxed) {
+            // A failed connection would undo the update. Keep trying until run_api_server() gives up.
+            return Box::pin(self.do_connect_loop(&mut wifi, false)).await;
+        }
+
         if let Err(e) = Box::pin(self.do_connect_loop(&mut wifi, true)).await {
             error!("WiFi connection failed: {e:?}");
             error!("Resetting...");

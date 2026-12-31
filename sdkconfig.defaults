@@ -17,3 +17,20 @@ CONFIG_FREERTOS_HZ=1000
 
 # OTA updates use plain HTTP only, so do not include the ESP x509 bundle.
 CONFIG_MBEDTLS_CERTIFICATE_BUNDLE=n
+CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
+
+# New firmware that never gets as far as serving its web page is rolled back at the next restart. This needs the
+# bootloader of this build, which only a USB flash installs. The version number tells it apart from others.
+CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
+CONFIG_BOOTLOADER_PROJECT_VER=2
+
+# RAM. On the ESP32-C3, instruction RAM is taken from the heap: run from flash what does not need to be fast.
+CONFIG_ESP_WIFI_IRAM_OPT=n
+CONFIG_ESP_WIFI_RX_IRAM_OPT=n
+CONFIG_HEAP_PLACE_FUNCTION_INTO_FLASH=y
+CONFIG_SPI_MASTER_ISR_IN_IRAM=n
+CONFIG_SPI_SLAVE_ISR_IN_IRAM=n
+CONFIG_ESP_WIFI_STATIC_RX_BUFFER_NUM=6
+CONFIG_ESP_WIFI_DYNAMIC_RX_BUFFER_NUM=16
+CONFIG_ESP_WIFI_DYNAMIC_TX_BUFFER_NUM=16
+CONFIG_MBEDTLS_DYNAMIC_BUFFER=y

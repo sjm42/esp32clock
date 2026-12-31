@@ -1,5 +1,7 @@
 // clock.rs
 
+use std::sync::atomic::Ordering::Relaxed;
+
 use anyhow::Context;
 use esp_idf_svc::sntp;
 
@@ -9,9 +11,9 @@ const DEFAULT_VSCROLLD: u16 = 20;
 
 struct RunningState {
     lang: MyLang,
-    tz: Tz,
-    sunrise_t: Option<DateTime<Tz>>,
-    sunset_t: Option<DateTime<Tz>>,
+    tz: Zone,
+    sunrise_t: Option<DateTime<Utc>>,
+    sunset_t: Option<DateTime<Utc>>,
     time_vscroll: Option<bool>,
     display_is_turned_off: bool,
 }
@@ -59,6 +61,18 @@ pub async fn run_clock(state: Arc<std::pin::Pin<Box<MyState>>>, pins: MyPins) ->
             continue;
         }
 
+        // Also holds back every restart below.
+        if state.updating.load(Relaxed) {
+            if let ClockMode::Running(running) = &mut mode {
+                running.display_is_turned_off = false;
+            }
+            led_mat.power_on().ok();
+            disp.print(&state.update_progress(), false);
+            disp.show(&mut led_mat);
+            sleep(Duration::from_millis(250)).await;
+            continue;
+        }
+
         {
             let mut reset = state.reset.write().await;
             if *reset {
@@ -88,7 +102,8 @@ pub async fn run_clock(state: Arc<std::pin::Pin<Box<MyState>>>, pins: MyPins) ->
                     continue;
                 }
 
-                if *cnt > 300 && !state.ap_mode {
+                // New firmware has a longer time limit in run_api_server().
+                if *cnt > 300 && !state.ap_mode && !state.unconfirmed.load(Relaxed) {
                     // we did not get connected in one minute, reset
                     esp_idf_hal::reset::restart();
                 }
@@ -150,7 +165,7 @@ pub async fn run_clock(state: Arc<std::pin::Pin<Box<MyState>>>, pins: MyPins) ->
                 }
                 running.display_is_turned_off = false;
 
-                let local = Utc::now().with_timezone(&running.tz);
+                let local = local_now(&running.tz)?;
                 let sec = local.second();
                 let min = local.minute();
                 let hour = local.hour();
@@ -262,22 +277,24 @@ async fn show_reset_status(
     }
 }
 
+fn local_now(tz: &Zone) -> anyhow::Result<DateTime<FixedOffset>> {
+    let now = Utc::now();
+    let offset = FixedOffset::east_opt(tz.offset_s(now.timestamp())).context("Invalid UTC offset")?;
+    Ok(now.with_timezone(&offset))
+}
+
 fn build_running_state(state: &Arc<std::pin::Pin<Box<MyState>>>) -> anyhow::Result<RunningState> {
     let lang = state.config.lang.to_owned();
     let tz = state.tz.to_owned();
 
     let (lat, lon) = (state.config.lat, state.config.lon);
-    let local_t = Utc::now().with_timezone(&tz);
+    let local_t = local_now(&tz)?;
 
     let coords = sunrise::Coordinates::new(lat as f64, lon as f64)
         .context("Invalid sunrise coordinates in saved configuration")?;
     let solarday = sunrise::SolarDay::new(coords, local_t.date_naive());
-    let sunrise_t = solarday
-        .event_time(sunrise::SolarEvent::Sunrise)
-        .map(|time| time.with_timezone(&tz));
-    let sunset_t = solarday
-        .event_time(sunrise::SolarEvent::Sunset)
-        .map(|time| time.with_timezone(&tz));
+    let sunrise_t = solarday.event_time(sunrise::SolarEvent::Sunrise);
+    let sunset_t = solarday.event_time(sunrise::SolarEvent::Sunset);
 
     Ok(RunningState {
         lang,

@@ -1,214 +1,425 @@
 // form.js for esp32clock
 
-document.addEventListener("DOMContentLoaded", function () {
-    bindForm("esp32msg", handleMsgSubmit);
-    bindForm("esp32cfg", handleCfgSubmit);
-    bindForm("esp32fw", handleFwSubmit);
-    initUptime();
+const TOKEN_KEY = "esp32clock-token";
+const PAGES = {"/": "overview", "/settings": "settings", "/maintenance": "maintenance"};
+const AREAS = /^(Africa|America|Antarctica|Arctic|Asia|Atlantic|Australia|Europe|Indian|Pacific)\//;
+const el = (id) => document.getElementById(id);
+const forms = document.forms;
+const timeFormat = new Intl.DateTimeFormat(undefined, {timeZone: "UTC", hour: "2-digit", minute: "2-digit", second: "2-digit"});
+const dateFormat = new Intl.DateTimeFormat(undefined, {timeZone: "UTC", dateStyle: "full"});
+let token = sessionStorage.getItem(TOKEN_KEY) ?? "";
+let status;
+let statusAt;
+let settingsLoaded = false;
+let loadingSettings;
+
+class ApiError extends Error {
+    constructor(status, message) {
+        super(message);
+        this.status = status;
+    }
+}
+
+async function api(path, {credential = token, ...options} = {}) {
+    const headers = {...options.headers};
+    if (credential) headers.Authorization = `Bearer ${credential}`;
+    const response = await fetch(`/api/v1/${path}`, {cache: "no-store", ...options, headers});
+    const reply = await response.json().catch(() => ({}));
+    if (!response.ok) throw new ApiError(response.status, reply.error || `Request failed (${response.status})`);
+    return reply;
+}
+
+const send = (path, value, method = "POST") => api(path, {
+    method, headers: {"Content-Type": "application/json"}, body: JSON.stringify(value),
 });
 
-function bindForm(name, handler) {
-    const form = document.querySelector(`form[name='${name}']`);
-    if (!form) return;
-    ensureStatusNode(form);
-    form.addEventListener("submit", handler);
-}
-
-function ensureStatusNode(form) {
+function setStatus(form, kind, message) {
     let status = form.querySelector(".form-status");
-    if (status) return status;
-
-    status = document.createElement("div");
-    status.className = "form-status";
-    status.setAttribute("role", "status");
-    status.setAttribute("aria-live", "polite");
-    status.hidden = true;
-    form.appendChild(status);
-    return status;
+    if (!status) {
+        status = document.createElement("div");
+        status.setAttribute("role", "status");
+        form.append(status);
+    }
+    status.className = `form-status is-${kind}`;
+    status.textContent = message;
 }
 
-function setFormStatus(form, kind, message) {
-    const status = ensureStatusNode(form);
-    status.hidden = !message;
-    status.className = `form-status${kind ? ` is-${kind}` : ""}`;
-    status.textContent = message || "";
-}
-
-function setFormBusy(form, busy, busyLabel) {
-    const submit = form.querySelector("input[type='submit']");
-    if (!submit) return;
-
-    if (busy) {
-        if (!submit.dataset.label) submit.dataset.label = submit.value;
-        submit.disabled = true;
-        submit.value = busyLabel || "Working...";
-    } else {
-        submit.disabled = false;
-        if (submit.dataset.label) submit.value = submit.dataset.label;
-    }
-}
-
-async function fetchJsonOrError(url, options) {
-    const response = await fetch(url, options);
-    const contentType = response.headers.get("content-type") || "";
-    let payload;
-
-    if (contentType.includes("application/json")) {
-        payload = await response.json();
-    } else {
-        const text = await response.text();
-        payload = {message: text};
-    }
-
-    const statusError = payload && payload.status === "error";
-    const okFalse = payload && payload.ok === false;
-    if (!response.ok || statusError || okFalse) {
-        throw new Error((payload && payload.message) || `Request failed (${response.status})`);
-    }
-    return payload;
-}
-
-async function updateUptime() {
-    const node = document.getElementById("uptime");
-    if (!node) return;
-
-    try {
-        const response = await fetch("/uptime");
-        const json = await response.json();
-        node.textContent = `Uptime: ${json.uptime} s`;
-    } catch (_error) {
-        node.textContent = "Uptime unavailable";
-    }
-}
-
-function initUptime() {
-    if (!document.getElementById("uptime")) return;
-    updateUptime();
-    window.setInterval(updateUptime, 30e3);
-}
-
-const handleMsgSubmit = async (event) => {
-    event.preventDefault();
-    const form = event.currentTarget;
-    const url = form.action;
-
-    setFormBusy(form, true, "Sending...");
-    setFormStatus(form, "busy", "Sending message...");
-    try {
-        const formData = new FormData(form);
-        const responseData = await postMsgDataAsJson({url, formData});
-        console.log({responseData});
-        setFormStatus(form, "ok", responseData.message || "Message sent");
-        const input = form.querySelector("input[name='msg']");
-        if (input) input.value = "";
-    } catch (error) {
-        console.error(error);
-        setFormStatus(form, "error", error.message || "Message send failed");
-    } finally {
-        setFormBusy(form, false);
-    }
-};
-
-const handleCfgSubmit = async (event) => {
-    event.preventDefault();
-    const form = event.currentTarget;
-    const url = form.action;
-
-    setFormBusy(form, true, "Saving...");
-    setFormStatus(form, "busy", "Saving config...");
-    try {
-        const formData = new FormData(form);
-        const responseData = await postCfgDataAsJson({url, formData});
-        console.log({responseData});
-        setFormStatus(form, "ok", responseData.message || "Config saved");
-    } catch (error) {
-        console.error(error);
-        setFormStatus(form, "error", error.message || "Config save failed");
-    } finally {
-        setFormBusy(form, false);
-    }
-};
-
-const handleFwSubmit = async (event) => {
-    event.preventDefault();
-    const form = event.currentTarget;
-    const url = form.action;
-    const firmwareUrl = String(new FormData(form).get("url") || "").trim();
-
-    try {
-        const parsed = new URL(firmwareUrl);
-        if (parsed.protocol !== "http:") {
-            throw new Error("Firmware URL must start with http://");
+/** Runs `action` when the form is submitted. It returns the message to show, or nothing if the user cancelled. */
+function onSubmit(name, busy, action) {
+    const form = forms[name];
+    form.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        const button = form.querySelector("input[type='submit']");
+        button.disabled = true;
+        setStatus(form, "busy", busy);
+        try {
+            setStatus(form, "ok", await action(form) ?? "Cancelled");
+        } catch (error) {
+            setStatus(form, "error", error.message);
+            if (error.status === 401) {
+                lockSession();
+                await refreshStatus();
+                el("token").focus();
+            }
+        } finally {
+            button.disabled = false;
         }
-    } catch (_error) {
-        setFormStatus(form, "error", "Firmware URL must start with http://");
+    });
+}
+
+function setToken(value) {
+    token = value;
+    if (token) sessionStorage.setItem(TOKEN_KEY, token);
+    else sessionStorage.removeItem(TOKEN_KEY);
+}
+
+function clearSettings() {
+    settingsLoaded = false;
+    forms.settings.reset();
+    forms.settings.querySelector("fieldset").disabled = true;
+}
+
+function lockSession() {
+    setToken("");
+    if (status) status.admin = !status.admin_token_set;
+    clearSettings();
+    showAccess();
+}
+
+function showAccess() {
+    const admin = Boolean(status?.admin);
+    const protectedClock = Boolean(status?.admin_token_set);
+    el("login").hidden = !protectedClock || admin;
+    el("lock").hidden = !protectedClock || !admin;
+    el("open-warning").hidden = !status || protectedClock;
+    el("token-remove-row").hidden = !protectedClock;
+    el("access").hidden = !status;
+    el("access").textContent = protectedClock ? (admin ? "Admin" : "Locked") : "No admin token";
+    el("access").dataset.state = admin && protectedClock ? "on" : "warn";
+    for (const element of document.querySelectorAll("[data-admin]")) element.hidden = !admin;
+    for (const element of document.querySelectorAll("[data-locked]")) element.hidden = !status || admin;
+}
+
+function loadCurrentPage() {
+    const page = PAGES[location.pathname] ?? "overview";
+    for (const section of document.querySelectorAll("main > .page")) section.hidden = section.id !== page;
+    for (const link of document.querySelectorAll(".tabs a")) {
+        if (link.pathname === location.pathname) link.setAttribute("aria-current", "page");
+        else link.removeAttribute("aria-current");
+    }
+    if (settingsLoaded && location.hash === "#admin_token") el("admin_token").focus();
+    loadSettingsIfVisible();
+}
+
+function loadSettingsIfVisible() {
+    if (location.pathname === "/settings" && status?.admin && !status.updating && !settingsLoaded && !loadingSettings) {
+        loadingSettings = loadSettings().finally(() => { loadingSettings = null; });
+    }
+}
+
+function duration(seconds) {
+    const days = Math.floor(seconds / 86400);
+    const time = [seconds / 3600 % 24, seconds / 60 % 60].map((n) => String(Math.floor(n)).padStart(2, "0")).join(":");
+    return days ? `${days} d ${time}` : time;
+}
+
+function showFacts(id, rows) {
+    el(id).replaceChildren(...Object.entries(rows).flatMap(([name, value]) => {
+        const [term, text] = [document.createElement("dt"), document.createElement("dd")];
+        term.textContent = name;
+        text.textContent = value;
+        return [term, text];
+    }));
+}
+
+function showClock() {
+    if (!status || status.utc_offset_s == null) {
+        el("clock-time").textContent = "—";
+        el("clock-date").textContent = "Waiting for time sync";
         return;
     }
+    const elapsed = Math.floor((performance.now() - statusAt) / 1000);
+    const local = new Date((status.utc + status.utc_offset_s + elapsed) * 1000);
+    el("clock-time").textContent = timeFormat.format(local);
+    el("clock-date").textContent = dateFormat.format(local);
+}
 
-    if (!window.confirm("Start firmware update now? The device will reboot if the update succeeds.")) {
-        return;
+function showTemperature(id, value, enabled, source) {
+    el(`${id}-temperature`).textContent = value == null ? "—" : `${value.toFixed(1)} °C`;
+    el(`${id}-status`).textContent = enabled ? (value == null ? "Waiting for a reading" : source) : "Disabled";
+}
+
+function showStatus(next) {
+    if (status?.admin && !next.admin) clearSettings();
+    status = next;
+    statusAt = performance.now();
+    const mode = el("mode");
+    mode.textContent = status.updating ? "Updating" : status.setup ? "Setup network" : status.network_up ? "Online" : "Offline";
+    mode.dataset.state = status.updating || status.setup ? "warn" : status.network_up ? "on" : "off";
+    el("device").textContent = status.device;
+    el("reset-device").textContent = status.device;
+    showClock();
+    showTemperature("outdoor", status.outdoor_temperature_c, status.mqtt_enabled, "From MQTT");
+    showTemperature("sensor", status.sensor_temperature_c, status.sensor_enabled, "Last DS18B20 reading");
+    showFacts("status", {
+        Address: status.network_up ? status.address : "Offline",
+        Display: `${status.display.toUpperCase()} · ${status.display_enabled ? "Enabled" : "Off"}`,
+        Firmware: status.firmware,
+        Uptime: duration(status.uptime_s),
+    });
+    const kb = (bytes) => `${Math.round(bytes / 1024)} KiB`;
+    showFacts("firmware-status", {
+        Firmware: status.firmware,
+        "Active slot": status.slot,
+        Rollback: status.rollback ? "Available" : "Install the rollback bootloader over USB",
+        "Free memory": `${kb(status.memory.free)} · lowest ${kb(status.memory.lowest_free)}`,
+        "Largest free block": kb(status.memory.largest_block),
+    });
+    const progress = status.ota_progress;
+    el("ota-status").hidden = !progress;
+    if (progress?.total) {
+        const percent = Math.min(100, Math.floor(100 * progress.written / progress.total));
+        el("ota-progress").value = percent;
+        el("ota-detail").textContent = `Writing firmware · ${percent}%`;
+    } else if (progress) {
+        el("ota-progress").removeAttribute("value");
+        el("ota-detail").textContent = `Writing firmware · ${kb(progress.written)}`;
     }
+    el("status-error").hidden = true;
+    showAccess();
+    loadSettingsIfVisible();
+}
 
-    setFormBusy(form, true, "Updating...");
-    setFormStatus(form, "busy", "Downloading and flashing firmware...");
+async function refreshStatus() {
+    const credential = token;
     try {
-        const formData = new FormData(form);
-        formData.set("url", firmwareUrl);
-        const responseData = await postFwForm({url, formData});
-        console.log({responseData});
-        setFormStatus(form, "ok", responseData.message || "Firmware update started");
-    } catch (error) {
-        console.error(error);
-        setFormStatus(form, "error", error.message || "Firmware update failed");
-    } finally {
-        setFormBusy(form, false);
+        const next = await api("status", {credential, signal: AbortSignal.timeout(4000)});
+        if (credential === token) showStatus(next);
+        return next;
+    } catch (_error) {
+        el("mode").textContent = "Not answering";
+        el("mode").dataset.state = "off";
+        el("status-error").textContent = "The clock does not answer";
+        el("status-error").hidden = false;
+        return null;
     }
-};
+}
 
-const postMsgDataAsJson = async ({url, formData}) => {
-    const formObj = Object.fromEntries(formData.entries());
+const settingFields = () => [...forms.settings.elements].filter((field) => field.name);
 
-    return fetchJsonOrError(url, {
-        method: "POST",
-        mode: "cors",
-        keepalive: false,
-        headers: {"Accept": "application/json", "Content-Type": "application/json"},
-        body: JSON.stringify(formObj)
+async function loadSettings() {
+    const credential = token;
+    try {
+        const settings = await api("settings", {credential});
+        if (credential !== token || !status?.admin) return;
+        for (const field of settingFields()) {
+            if (field.type === "checkbox") field.checked = settings[field.name];
+            else field.value = settings[field.name] ?? "";
+        }
+        el("wifi_open").checked = false;
+        el("token_remove").checked = false;
+        el("wifi_pass").placeholder = settings.wifi_pass_set ? "Saved. Leave empty to keep it" : "None saved";
+        describeZone();
+        forms.settings.querySelector("fieldset").disabled = false;
+        settingsLoaded = true;
+        forms.settings.querySelector(".form-status")?.remove();
+        if (location.pathname === "/settings" && location.hash === "#admin_token") el("admin_token").focus();
+    } catch (error) {
+        if (credential !== token) return;
+        if (error.status === 401) lockSession();
+        else setStatus(forms.settings, "error", error.message);
+    }
+}
+
+function readSettings() {
+    const settings = {};
+    for (const field of settingFields()) {
+        if (field.type === "checkbox") settings[field.name] = field.checked;
+        else if (field.type === "number") settings[field.name] = Number(field.value);
+        // Empty secrets are not sent, which keeps the saved ones.
+        else if (field.type !== "password" || field.value) settings[field.name] = field.value;
+    }
+    if (el("wifi_open").checked) settings.wifi_pass = "";
+    if (el("token_remove").checked) settings.admin_token = "";
+    return settings;
+}
+
+const plain = (text) => text.trim().toLowerCase().replaceAll("_", " ");
+
+/** Shows the rule of the zone in the field, and other cities that follow it. */
+function describeZone() {
+    const typed = plain(el("tz").value);
+    const named = TIME_ZONES.find(([name]) => plain(name) === typed)
+        ?? TIME_ZONES.find(([name]) => plain(name.split("/").pop()) === typed);
+    const rule = named ? named[1] : el("tz").value.trim();
+    const cities = [...new Set(TIME_ZONES.filter(([name, other]) => other === rule && AREAS.test(name))
+        .map(([name]) => name.split("/").pop().replaceAll("_", " ")))].sort();
+    const more = cities.length > 6 ? ` and ${cities.length - 6} more` : "";
+    const same = cities.length ? `Same time as ${cities.slice(0, 6).join(", ")}${more}.` : "";
+    el("tz-hint").textContent = named ? `${named[0]}, ${rule}. ${same}`
+        : same || "Pick a zone such as Europe/Helsinki, or enter a POSIX TZ rule.";
+}
+
+function setupZoneSuggestions() {
+    const input = el("tz");
+    const list = el("zones");
+    const names = TIME_ZONES.map(([name]) => ({name, search: plain(name)}));
+    let active = -1;
+
+    function close() {
+        list.hidden = true;
+        input.setAttribute("aria-expanded", "false");
+        input.removeAttribute("aria-activedescendant");
+        active = -1;
+    }
+
+    function show() {
+        close();
+        const query = plain(input.value);
+        const matches = names.filter(({search}) => search.includes(query)).slice(0, 12);
+        if (!matches.length) return;
+        list.replaceChildren(...matches.map(({name}, index) => {
+            const option = document.createElement("li");
+            option.id = `tz-option-${index}`;
+            option.setAttribute("role", "option");
+            option.setAttribute("aria-selected", "false");
+            option.dataset.name = name;
+            option.textContent = name.replaceAll("_", " ");
+            return option;
+        }));
+        list.scrollTop = 0;
+        list.hidden = false;
+        input.setAttribute("aria-expanded", "true");
+    }
+
+    function choose(option) {
+        input.value = option.dataset.name;
+        describeZone();
+        close();
+    }
+
+    input.addEventListener("input", () => {
+        describeZone();
+        show();
     });
-};
-
-const postCfgDataAsJson = async ({url, formData}) => {
-    let formObj = Object.fromEntries(formData.entries());
-    // convert integers
-    formObj.port = parseInt(formObj.port);
-    formObj.v4mask = parseInt(formObj.v4mask);
-    formObj.led_intensity_day = parseInt(formObj.led_intensity_day);
-    formObj.led_intensity_night = parseInt(formObj.led_intensity_night);
-    // convert booleans
-    formObj.wifi_wpa2ent = (formObj.wifi_wpa2ent === "on");
-    formObj.v4dhcp = (formObj.v4dhcp === "on");
-    formObj.mqtt_enable = (formObj.mqtt_enable === "on");
-    formObj.sensor_enable = (formObj.sensor_enable === "on");
-    formObj.display_shutoff_enable = (formObj.display_shutoff_enable === "on");
-    // convert floats
-    formObj.lat = parseFloat(formObj.lat);
-    formObj.lon = parseFloat(formObj.lon);
-
-    return fetchJsonOrError(url, {
-        method: "POST",
-        mode: "cors",
-        keepalive: false,
-        headers: {"Accept": "application/json", "Content-Type": "application/json"},
-        body: JSON.stringify(formObj)
+    input.addEventListener("blur", close);
+    input.addEventListener("keydown", (event) => {
+        if (event.isComposing) return;
+        if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+            if (list.hidden) show();
+            if (list.hidden) return;
+            event.preventDefault();
+            const count = list.children.length;
+            list.children[active]?.setAttribute("aria-selected", "false");
+            active = event.key === "ArrowDown" ? (active + 1) % count : (active <= 0 ? count - 1 : active - 1);
+            const option = list.children[active];
+            option.setAttribute("aria-selected", "true");
+            input.setAttribute("aria-activedescendant", option.id);
+            option.scrollIntoView({block: "nearest"});
+        } else if (event.key === "Enter" && active >= 0) {
+            event.preventDefault();
+            choose(list.children[active]);
+        } else if (event.key === "Escape" && !list.hidden) {
+            event.preventDefault();
+            close();
+        }
     });
-};
-
-const postFwForm = async ({url, formData}) => {
-    const params = new URLSearchParams(formData);
-    return fetchJsonOrError(url, {
-        method: "POST",
-        body: params
+    // Keep focus on the input until click selects the option.
+    list.addEventListener("mousedown", (event) => event.preventDefault());
+    list.addEventListener("click", (event) => {
+        const option = event.target.closest("[role='option']");
+        if (option) choose(option);
     });
-};
+}
 
-// EOF
+/** Waits for the clock to come back after a restart. */
+async function waitForRestart(before) {
+    const deadline = Date.now() + 150e3;
+    while (Date.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, 3000));
+        const next = await refreshStatus();
+        if (next && !next.updating && next.uptime_s < before) return next;
+    }
+    return null;
+}
+
+onSubmit("login", "Checking…", async () => {
+    const candidate = el("token").value;
+    const next = await api("status", {credential: candidate, signal: AbortSignal.timeout(4000)});
+    if (!next.admin) throw new Error("The admin token is not valid");
+    setToken(candidate);
+    el("token").value = "";
+    showStatus(next);
+    return "Unlocked";
+});
+
+onSubmit("message", "Sending…", async (form) => {
+    await send("message", {msg: el("msg").value});
+    form.reset();
+    return "Message sent";
+});
+
+onSubmit("settings", "Saving…", async () => {
+    const settings = readSettings();
+    await send("settings", settings, "PATCH");
+    if ("admin_token" in settings) setToken(settings.admin_token);
+    el("admin_token").value = "";
+    el("wifi_pass").value = "";
+    return "Saved. The clock restarts now, perhaps at another address. Reload this page in a moment.";
+});
+
+onSubmit("firmware", "Updating. The display shows the progress…", async (form) => {
+    const file = el("image").files[0];
+    const url = el("url").value.trim();
+    const force = el("force").checked;
+    if (!file && !url) throw new Error("Choose a firmware file or enter a URL");
+    if (!confirm(`Update the firmware from ${file ? file.name : url} and restart the clock?`)) return null;
+    const before = await api("status");
+    const reply = file
+        ? await api(`firmware?force=${force}`, {
+            method: "POST", headers: {"Content-Type": "application/octet-stream"}, body: file,
+        })
+        : await send("firmware/url", {url, force});
+    setStatus(form, "busy", `Version ${reply.version} written. Waiting for the clock to restart…`);
+    const status = await waitForRestart(before.uptime_s + 10);
+    if (!status) throw new Error("The clock has not come back. It may have another address, or need a visit.");
+    if (status.slot === before.slot) throw new Error("The new firmware did not work, and the previous one is back.");
+    form.reset();
+    return `Now running version ${status.firmware}`;
+});
+
+onSubmit("restart", "Restarting…", async () => {
+    if (!confirm("Restart the clock?")) return null;
+    await send("restart", {});
+    return "The clock is restarting";
+});
+
+onSubmit("factory-reset", "Erasing…", async (form) => {
+    if (el("reset-confirm").value.trim().toLowerCase() !== status?.device.toLowerCase()) {
+        throw new Error("Enter the device ID shown above");
+    }
+    await send("factory-reset", {});
+    form.reset();
+    return "Settings erased. Press the button on the clock briefly to set it up again.";
+});
+
+el("lock").addEventListener("click", () => {
+    lockSession();
+    el("token").focus();
+});
+
+for (const link of document.querySelectorAll("[data-page-link]")) {
+    link.addEventListener("click", (event) => {
+        if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+        event.preventDefault();
+        if (link.href !== location.href) history.pushState(null, "", link.href);
+        window.scrollTo(0, 0);
+        loadCurrentPage();
+    });
+}
+window.addEventListener("popstate", loadCurrentPage);
+setupZoneSuggestions();
+loadCurrentPage();
+refreshStatus();
+setInterval(() => { if (!document.hidden) refreshStatus(); }, 10e3);
+setInterval(() => { if (!document.hidden && !el("overview").hidden) showClock(); }, 1000);

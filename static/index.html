@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>ESP32 clock</title>
+    <link rel="stylesheet" href="/index.css">
+    <script src="/zones.js" defer></script>
+    <script src="/form.js" defer></script>
+</head>
+
+<body>
+<div class="app">
+<header class="panel masthead">
+    <div class="identity">
+        <h1>ESP32 clock</h1>
+        <p id="device"></p>
+    </div>
+    <div class="session">
+        <div class="badges" role="status">
+            <span class="badge" id="mode">Connecting</span>
+            <span class="badge" id="access" hidden></span>
+            <button type="button" class="lock" id="lock" hidden>Lock</button>
+        </div>
+        <form name="login" id="login" hidden>
+            <input type="password" id="token" autocomplete="current-password" placeholder="Admin token"
+                aria-label="Admin token" maxlength="128" required>
+            <input type="submit" value="Unlock">
+        </form>
+    </div>
+</header>
+
+<nav class="tabs" aria-label="Clock pages">
+    <a href="/" data-page-link aria-current="page">Overview</a>
+    <a href="/settings" data-page-link>Settings</a>
+    <a href="/maintenance" data-page-link>Maintenance</a>
+</nav>
+
+<main>
+<p id="status-error" class="form-status is-error" role="status" hidden></p>
+<p id="open-warning" class="form-status" hidden>Anyone on this network can change the clock.
+    <a href="/settings#admin_token" data-page-link>Set an admin token</a>.</p>
+
+<section class="page" id="overview">
+    <div class="readings">
+        <article class="panel">
+            <h2>Clock time</h2>
+            <p class="reading" id="clock-time">—</p>
+            <p id="clock-date"></p>
+        </article>
+        <article class="panel">
+            <h2>Outdoor temperature</h2>
+            <p class="reading" id="outdoor-temperature">—</p>
+            <p id="outdoor-status"></p>
+        </article>
+        <article class="panel">
+            <h2>Local sensor</h2>
+            <p class="reading" id="sensor-temperature">—</p>
+            <p id="sensor-status"></p>
+        </article>
+    </div>
+    <article class="panel">
+        <h2>Device</h2>
+        <dl id="status"></dl>
+    </article>
+    <article class="panel">
+        <h2>Send message</h2>
+        <p data-locked hidden>Unlock above to send a message to the display.</p>
+        <form name="message" data-admin hidden>
+            <label for="msg">Message</label>
+            <input type="text" id="msg" name="msg" required>
+            <input type="submit" value="Send">
+        </form>
+    </article>
+</section>
+
+<section class="page" id="settings" hidden>
+    <article class="panel">
+    <h2>Settings</h2>
+    <p data-locked hidden>Unlock above to view and edit settings.</p>
+    <form name="settings" data-admin hidden>
+        <fieldset disabled>
+            <h3>Clock</h3>
+            <div class="row"><label for="tz">Time zone</label>
+                <div>
+                    <div class="zone-picker">
+                        <input type="text" id="tz" name="tz" maxlength="64" spellcheck="false" autocomplete="off"
+                            role="combobox" aria-autocomplete="list" aria-controls="zones" aria-expanded="false"
+                            aria-describedby="tz-hint" required>
+                        <ul id="zones" class="zone-options" role="listbox" aria-label="Time zones" hidden></ul>
+                    </div>
+                    <small id="tz-hint"></small>
+                </div>
+            </div>
+            <div class="row"><label for="lang">Display language</label>
+                <select id="lang" name="lang"><option value="Eng">English</option><option value="Fin">Finnish</option></select></div>
+            <div class="row"><label for="lat">Latitude</label>
+                <input type="number" id="lat" name="lat" min="-90" max="90" step="any" required></div>
+            <div class="row"><label for="lon">Longitude</label>
+                <input type="number" id="lon" name="lon" min="-180" max="180" step="any" required></div>
+            <div class="row"><label for="led_intensity_day">Daytime brightness (0–15)</label>
+                <input type="number" id="led_intensity_day" name="led_intensity_day" min="0" max="15" required></div>
+            <div class="row"><label for="led_intensity_night">Nighttime brightness (0–15)</label>
+                <input type="number" id="led_intensity_night" name="led_intensity_night" min="0" max="15" required></div>
+
+            <h3>WiFi</h3>
+            <div class="row"><label for="wifi_ssid">Network name (SSID)</label>
+                <input type="text" id="wifi_ssid" name="wifi_ssid" required></div>
+            <div class="row"><label for="wifi_pass">Password</label>
+                <input type="password" id="wifi_pass" name="wifi_pass" autocomplete="new-password"></div>
+            <div class="row"><label for="wifi_open">Open network, no password</label>
+                <input type="checkbox" id="wifi_open"></div>
+            <div class="row"><label for="wifi_wpa2ent">WPA2 Enterprise</label>
+                <input type="checkbox" id="wifi_wpa2ent" name="wifi_wpa2ent"></div>
+            <div class="row"><label for="wifi_username">Enterprise username</label>
+                <input type="text" id="wifi_username" name="wifi_username" autocomplete="off"></div>
+
+            <h3>Network</h3>
+            <div class="row"><label for="v4dhcp">Get the address with DHCP</label>
+                <input type="checkbox" id="v4dhcp" name="v4dhcp"></div>
+            <div class="row"><label for="v4addr">IPv4 address</label>
+                <input type="text" id="v4addr" name="v4addr"></div>
+            <div class="row"><label for="v4mask">Mask length (0–30)</label>
+                <input type="number" id="v4mask" name="v4mask" min="0" max="30" required></div>
+            <div class="row"><label for="v4gw">Gateway</label>
+                <input type="text" id="v4gw" name="v4gw"></div>
+            <div class="row"><label for="dns1">DNS 1</label>
+                <input type="text" id="dns1" name="dns1"></div>
+            <div class="row"><label for="dns2">DNS 2</label>
+                <input type="text" id="dns2" name="dns2"></div>
+            <div class="row"><label for="port">Port of this web page</label>
+                <input type="number" id="port" name="port" min="1" max="65535" required></div>
+
+            <h3>MQTT</h3>
+            <div class="row"><label for="mqtt_enable">Enabled</label>
+                <input type="checkbox" id="mqtt_enable" name="mqtt_enable"></div>
+            <div class="row"><label for="mqtt_url">Server URL</label>
+                <input type="text" id="mqtt_url" name="mqtt_url"></div>
+            <div class="row"><label for="mqtt_topic">Outdoor temperature topic</label>
+                <input type="text" id="mqtt_topic" name="mqtt_topic"></div>
+            <div class="row"><label for="display_shutoff_enable">Let MQTT turn the display off</label>
+                <input type="checkbox" id="display_shutoff_enable" name="display_shutoff_enable"></div>
+            <div class="row"><label for="sensor_enable">Publish the DS18B20 sensor</label>
+                <input type="checkbox" id="sensor_enable" name="sensor_enable"></div>
+            <div class="row"><label for="sensor_topic">Sensor topic</label>
+                <input type="text" id="sensor_topic" name="sensor_topic"></div>
+
+            <h3>Access</h3>
+            <div class="row"><label for="admin_token">New admin token</label>
+                <div><input type="password" id="admin_token" name="admin_token" minlength="16" maxlength="128" autocomplete="new-password">
+                    <small>Use 16 to 128 characters without spaces. Save a copy of the token before applying it.</small></div></div>
+            <div class="row" id="token-remove-row" hidden><label for="token_remove">Remove the admin token</label>
+                <input type="checkbox" id="token_remove"></div>
+            <input type="submit" value="Save and restart">
+        </fieldset>
+    </form>
+    </article>
+</section>
+
+<section class="page" id="maintenance" hidden>
+    <article class="panel">
+        <h2>Maintenance</h2>
+        <dl id="firmware-status"></dl>
+        <div id="ota-status" hidden>
+            <p id="ota-detail"></p>
+            <progress id="ota-progress" max="100" aria-label="Firmware update progress"></progress>
+        </div>
+        <p data-locked hidden>Unlock above to update or restart the clock.</p>
+    </article>
+    <article class="panel" data-admin hidden>
+        <h2>Firmware update</h2>
+        <form name="firmware">
+            <div class="row"><label for="image">Firmware file</label>
+                <input type="file" id="image" name="image" accept=".bin,application/octet-stream"></div>
+            <div class="row"><label for="url">or HTTP URL</label>
+                <input type="url" id="url" name="url" maxlength="512" pattern="http://.*" placeholder="http://example.com/firmware.bin"></div>
+            <div class="row"><label for="force">Allow an older version</label>
+                <input type="checkbox" id="force" name="force"></div>
+            <input type="submit" value="Update">
+        </form>
+    </article>
+    <article class="panel" data-admin hidden>
+        <h2>Restart</h2>
+        <form name="restart"><input type="submit" value="Restart the clock"></form>
+    </article>
+    <article class="panel danger" data-admin hidden>
+        <h2>Factory reset</h2>
+        <p>Erases the saved settings, including the WiFi password and admin token, and restarts the clock.</p>
+        <form name="factory-reset">
+            <label for="reset-confirm">Type the device ID <strong id="reset-device"></strong> to confirm</label>
+            <input type="text" id="reset-confirm" autocomplete="off" required>
+            <input type="submit" value="Erase all settings">
+        </form>
+    </article>
+</section>
+</main>
+</div>
+</body>
+</html>

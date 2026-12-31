@@ -3,20 +3,54 @@
 #![warn(clippy::large_futures)]
 
 use anyhow::Context;
-use chrono_tz::Etc::UTC;
 use esp_idf_hal::{
     delay::FreeRtos,
     gpio::{Input, PinDriver, Pull},
 };
-use esp_idf_svc::{
-    eventloop::EspSystemEventLoop, nvs, ota::EspOta, ping, timer::EspTaskTimerService, wifi::WifiDriver,
-};
+use esp_idf_svc::{eventloop::EspSystemEventLoop, nvs, ping, timer::EspTaskTimerService, wifi::WifiDriver};
 use esp_idf_sys::esp;
 use esp32clock::*;
 use one_wire_bus::OneWire;
 
-// use esp_idf_sys::esp_app_desc;
-// esp_app_desc!();
+/// The descriptor of `esp_idf_sys::esp_app_desc!`, with the display backend in the project name.
+#[unsafe(no_mangle)]
+#[used]
+#[unsafe(link_section = ".rodata_desc")]
+#[allow(non_upper_case_globals)]
+pub static esp_app_desc: esp_idf_sys::esp_app_desc_t = esp_idf_sys::esp_app_desc_t {
+    magic_word: esp_idf_sys::ESP_APP_DESC_MAGIC_WORD,
+    secure_version: 0,
+    reserv1: [0; 2],
+    version: c_text(FW_VERSION),
+    project_name: c_text(FW_PROJECT),
+    time: c_text(esp_idf_sys::build_time::build_time_utc!("%H:%M:%S")),
+    date: c_text(esp_idf_sys::build_time::build_time_utc!("%Y-%m-%d")),
+    idf_ver: c_text(esp_idf_sys::const_format::formatcp!(
+        "{}.{}.{}",
+        esp_idf_sys::ESP_IDF_VERSION_MAJOR,
+        esp_idf_sys::ESP_IDF_VERSION_MINOR,
+        esp_idf_sys::ESP_IDF_VERSION_PATCH
+    )),
+    app_elf_sha256: [0; 32],
+    min_efuse_blk_rev_full: esp_idf_sys::CONFIG_ESP_EFUSE_BLOCK_REV_MIN_FULL as _,
+    max_efuse_blk_rev_full: esp_idf_sys::CONFIG_ESP_EFUSE_BLOCK_REV_MAX_FULL as _,
+    mmu_page_size: 0,
+    spi_flash_mode: esp_idf_sys::CONFIG_ESPTOOLPY_FLASHMODE_VAL as _,
+    reserv3: [0; 2],
+    reserv2: [0; 18],
+};
+
+const fn c_text<const N: usize>(text: &str) -> [std::ffi::c_char; N] {
+    let bytes = text.as_bytes();
+    assert!(bytes.len() < N);
+    let mut field = [0; N];
+    let mut index = 0;
+    while index < bytes.len() {
+        field[index] = bytes[index] as _;
+        index += 1;
+    }
+    field
+}
 
 const CONFIG_RESET_COUNT: i32 = 9;
 const BUTTON_POLL_MS: u64 = 500;
@@ -52,45 +86,33 @@ fn run() -> anyhow::Result<()> {
     // and any small change to the code will likely fix it.
     info!("Hello.");
     info!("Starting up, firmware version {}", FW_VERSION);
-    let ota_slot = {
-        let mut ota = EspOta::new()?;
-        let running_slot = ota.get_running_slot()?;
-        ota.mark_running_slot_valid()?;
-        let ota_slot = format!("{} ({:?})", running_slot.label, running_slot.state);
-        info!("OTA slot: {ota_slot}");
-        ota_slot
-    };
+    let slot = ota::running_slot()?;
+    info!("OTA slot: {}{}", slot.0, if slot.1 { " (new firmware)" } else { "" });
 
     let sysloop = EspSystemEventLoop::take()?;
     let timer = EspTaskTimerService::new()?;
     let nvs_default_partition = nvs::EspDefaultNvsPartition::take()?;
 
     let ns = env!("CARGO_BIN_NAME");
+    #[cfg_attr(not(feature = "reset_settings"), allow(unused_mut))]
     let mut nvs = nvs::EspNvs::new(nvs_default_partition.clone(), ns, true)
         .with_context(|| format!("Could not get NVS namespace {ns}"))?;
     info!("Got namespace {ns:?} from default partition");
 
     #[cfg(feature = "reset_settings")]
-    let config = {
-        let c = MyConfig::default();
-        c.to_nvs(&mut nvs)?;
-        c
+    let stored = {
+        Stored::factory_reset(&mut nvs)?;
+        Stored::default()
     };
 
     #[cfg(not(feature = "reset_settings"))]
-    let config = match MyConfig::from_nvs(&mut nvs) {
-        None => {
-            error!("Could not read nvs config, using defaults");
-            let c = MyConfig::default();
-            c.to_nvs(&mut nvs)?;
-            info!("Successfully saved default config to nvs.");
-            c
-        }
-
-        // using settings saved on nvs if we could find them
-        Some(c) => c,
-    };
-    info!("My config:\n{config:#?}");
+    // Defaults are not saved, so that settings this firmware cannot read stay for one that can.
+    let stored = Stored::from_nvs(&nvs).unwrap_or_else(|| {
+        error!("No usable settings in nvs, using defaults");
+        Stored::default()
+    });
+    let config = &stored.config;
+    info!("My config: {}", config.public()?);
 
     let ap_mode = matches!(nvs.get_u8(AP_MODE_NVS_KEY)?, Some(1));
     if ap_mode {
@@ -100,10 +122,9 @@ fn run() -> anyhow::Result<()> {
 
     info!("Setting timezone...");
     let tz_s = &config.tz;
-    let tz = tz_s.parse().unwrap_or_else(|e| {
-        error!("Cannot parse timezone {tz_s:?}: {e:?}");
-        error!("Defaulting to UTC.");
-        UTC
+    let tz = Zone::from_setting(tz_s).unwrap_or_else(|| {
+        error!("Unknown timezone {tz_s:?}, defaulting to UTC.");
+        Zone::UTC
     });
 
     let peripherals = Peripherals::take()?;
@@ -140,15 +161,7 @@ fn run() -> anyhow::Result<()> {
         one_wire_bus::Address(0)
     };
 
-    let state = Box::pin(MyState::new(
-        ap_mode,
-        config,
-        nvs,
-        onewire_addr,
-        tz,
-        ota_slot,
-        activity_led,
-    ));
+    let state = Box::pin(MyState::new(ap_mode, stored, nvs, onewire_addr, tz, slot, activity_led));
     let shared_state = Arc::new(state);
 
     let wifidriver = WifiDriver::new(peripherals.modem, sysloop.clone(), Some(nvs_default_partition))?;
@@ -188,7 +201,7 @@ async fn pinger(state: Arc<std::pin::Pin<Box<MyState>>>) -> anyhow::Result<()> {
     loop {
         sleep(Duration::from_secs(300)).await;
 
-        if !*state.wifi_up.read().await {
+        if !*state.wifi_up.read().await || state.updating.load(Ordering::Relaxed) {
             continue;
         }
         let generation = state.wifi_generation.load(Ordering::Relaxed);
@@ -212,12 +225,13 @@ async fn pinger(state: Arc<std::pin::Pin<Box<MyState>>>) -> anyhow::Result<()> {
                 tracing::log::info!("Pinger result: {res:?}");
                 if !matches!(res, Ok(ref summary) if summary.received > 0) {
                     sleep(Duration::from_millis(2000)).await;
-                    if !*state.wifi_up.read().await
+                    if state.updating.load(Ordering::Relaxed)
+                        || !*state.wifi_up.read().await
                         || state.wifi_generation.load(Ordering::Relaxed) != generation
                         || *state.ping_ip.read().await != Some(ping_ip)
                         || *state.if_index.read().await != if_idx
                     {
-                        info!("Network changed during ping; leaving recovery to WiFi.");
+                        info!("Network changed or an update began during ping; not rebooting.");
                         continue;
                     }
                     tracing::log::error!("Ping failed on unchanged connection, rebooting.");
@@ -234,7 +248,7 @@ async fn poll_reset(mut state: Arc<std::pin::Pin<Box<MyState>>>, button: PinDriv
     loop {
         sleep(Duration::from_millis(BUTTON_POLL_MS)).await;
 
-        if *state.reset.read().await {
+        if *state.reset.read().await && !state.updating.load(Ordering::Relaxed) {
             esp_idf_hal::reset::restart();
         }
 
@@ -264,10 +278,8 @@ async fn reset_button<'a>(
                 state.led_on().await?;
 
                 {
-                    let new_config = MyConfig::default();
                     let mut nvs = state.nvs.write().await;
-                    new_config.to_nvs(&mut nvs)?;
-                    let _ = nvs.remove(AP_MODE_NVS_KEY)?;
+                    Stored::factory_reset(&mut nvs)?;
                 }
                 sleep(Duration::from_secs(5)).await;
                 esp_idf_hal::reset::restart();

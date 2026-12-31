@@ -24,7 +24,6 @@ pub use std::{
 pub use anyhow::bail;
 pub use apiserver::*;
 pub use chrono::*;
-pub use chrono_tz::{TZ_VARIANTS, Tz};
 pub use clock::*;
 pub use config::*;
 pub use display::*;
@@ -37,6 +36,7 @@ pub use mqtt::*;
 pub use onewire::*;
 pub use serde::Deserialize;
 pub use state::*;
+pub use timezone::Zone;
 pub use tokio::{
     sync::{Mutex, RwLock},
     task,
@@ -68,9 +68,21 @@ pub struct DisplayEnabled {
 #[derive(Debug, Deserialize)]
 pub struct UpdateFirmware {
     url: String,
+    /// Accept an older version.
+    #[serde(default)]
+    force: bool,
 }
 
 pub const FW_VERSION: &str = env!("CARGO_PKG_VERSION");
+#[cfg(not(feature = "ws2812"))]
+pub const DISPLAY_BACKEND: &str = "max7219";
+#[cfg(feature = "ws2812")]
+pub const DISPLAY_BACKEND: &str = "ws2812";
+/// Project name in the app descriptor. An OTA image for the other display backend has another one and is refused.
+#[cfg(not(feature = "ws2812"))]
+pub const FW_PROJECT: &str = "esp32clock-max7219";
+#[cfg(feature = "ws2812")]
+pub const FW_PROJECT: &str = "esp32clock-ws2812";
 pub const AP_MODE_NVS_KEY: &str = "boot_ap";
 pub const AP_MODE_SSID: &str = "esp32clock";
 pub const AP_MODE_IP_ADDR: net::Ipv4Addr = net::Ipv4Addr::new(10, 42, 42, 1);
@@ -111,7 +123,10 @@ mod font;
 mod latin9;
 mod mqtt;
 mod onewire;
+pub mod ota;
 mod state;
+pub mod timezone;
+mod version;
 mod wifi;
 #[cfg(feature = "ws2812")]
 mod ws2812;
