@@ -6,6 +6,8 @@ routine dependency maintenance.
 
 ## Unreleased
 
+- The build needs no git checkout, and no longer runs `git` for values that the firmware never used.
+
 ## 3.0.4 — 2026-12-31
 
 - A new logo in the style of `esp32multical21` and `esp32temp`: a clock face with a ring of red LEDs. It is the browser

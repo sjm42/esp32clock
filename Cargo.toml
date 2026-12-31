@@ -62,7 +62,6 @@ smart-leds-trait = { version = "0.3", optional = true }
 
 
 [build-dependencies]
-build-data = "0.3"
 embuild = "0.33"
 anyhow = "1.0"
 flate2 = "1.1"
