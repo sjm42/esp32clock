@@ -2,6 +2,8 @@
 
 const TOKEN_KEY = "esp32clock-token";
 const PAGES = {"/": "overview", "/settings": "settings", "/manage": "manage"};
+/** Stands for a password that the clock has and the page has not. */
+const STAND_IN = "••••••••";
 const AREAS = /^(Africa|America|Antarctica|Arctic|Asia|Atlantic|Australia|Europe|Indian|Pacific)\//;
 const el = (id) => document.getElementById(id);
 const forms = document.forms;
@@ -12,6 +14,9 @@ let status;
 let statusAt;
 let settingsLoaded = false;
 let loadingSettings;
+let noticeTimer;
+/** Set when saved settings wait for a restart: the uptime then, and when to stop waiting. */
+let restarting;
 
 class ApiError extends Error {
     constructor(status, message) {
@@ -33,6 +38,13 @@ const send = (path, value, method = "POST") => api(path, {
     method, headers: {"Content-Type": "application/json"}, body: JSON.stringify(value),
 });
 
+/** For messages that belong to no form. */
+function notify(message) {
+    el("notice").textContent = message;
+    clearTimeout(noticeTimer);
+    noticeTimer = setTimeout(() => { el("notice").textContent = ""; }, 7000);
+}
+
 function setStatus(form, kind, message) {
     let status = form.querySelector(".form-status");
     if (!status) {
@@ -49,7 +61,7 @@ function onSubmit(name, busy, action) {
     const form = forms[name];
     form.addEventListener("submit", async (event) => {
         event.preventDefault();
-        const button = form.querySelector("input[type='submit']");
+        const button = form.querySelector("button[type='submit']");
         button.disabled = true;
         setStatus(form, "busy", busy);
         try {
@@ -73,16 +85,68 @@ function setToken(value) {
     else sessionStorage.removeItem(TOKEN_KEY);
 }
 
+function setEye(input, open) {
+    input.type = open ? "text" : "password";
+    const button = input.nextElementSibling;
+    button.setAttribute("aria-pressed", open);
+    button.title = open ? "Hide" : "Show";
+}
+
+/** Shows dots for a secret that is saved. It is fetched only when the eye is pressed, as the connection is not encrypted. */
+function showStored(input, saved) {
+    input.value = saved ? STAND_IN : "";
+    // Until it is edited, the field is not sent.
+    input.dataset.stored = saved ? "yes" : "";
+    input.dataset.saved = saved ? "yes" : "";
+    setEye(input, false);
+}
+
+async function pressEye(input) {
+    const open = input.type === "password";
+    if (open && input.dataset.stored && input.value === STAND_IN) {
+        const secrets = await api("settings/secrets");
+        // Unless something was typed, or the page locked, meanwhile.
+        if (input.value !== STAND_IN) return;
+        input.value = secrets[input.name];
+    }
+    // Back to dots, so that what is typed next does not end up after a password out of sight.
+    if (!open && input.dataset.stored) showStored(input, true);
+    else setEye(input, open);
+}
+
+function addEyes() {
+    for (const input of document.querySelectorAll("[data-secret]")) {
+        const box = document.createElement("span");
+        box.className = "secret";
+        input.before(box);
+        box.append(input, el("eye").content.cloneNode(true));
+        box.querySelector("button").addEventListener("click", () => pressEye(input).catch((error) => notify(error.message)));
+        // The first key replaces the dots as a whole.
+        input.addEventListener("beforeinput", () => {
+            if (input.dataset.stored && input.value === STAND_IN) input.value = "";
+            input.dataset.stored = "";
+        });
+        input.addEventListener("input", () => { input.dataset.stored = ""; });
+        // An empty field keeps the saved secret, so it shows that there is one.
+        input.addEventListener("blur", () => {
+            if (input.dataset.saved && !input.value) showStored(input, true);
+        });
+    }
+}
+
 function clearSettings() {
     settingsLoaded = false;
     forms.settings.reset();
+    for (const input of forms.settings.querySelectorAll("[data-secret]")) showStored(input, false);
     forms.settings.querySelector("fieldset").disabled = true;
 }
 
 function lockSession() {
     setToken("");
+    restarting = null;
     if (status) status.admin = !status.admin_token_set;
     clearSettings();
+    forms.login.querySelector(".form-status")?.remove();
     showAccess();
 }
 
@@ -94,19 +158,24 @@ function showAccess() {
     el("open-warning").hidden = !status || protectedClock;
     el("token-remove-row").hidden = !protectedClock;
     el("access").hidden = !status;
-    el("access").textContent = protectedClock ? (admin ? "Admin" : "Locked") : "No admin token";
-    el("access").dataset.state = admin && protectedClock ? "on" : "warn";
+    el("access").textContent = protectedClock ? (admin ? "Admin" : "Locked") : "No admin token set";
+    el("access").dataset.state = !protectedClock ? "warn" : admin ? "on" : "off";
     for (const element of document.querySelectorAll("[data-admin]")) element.hidden = !admin;
-    for (const element of document.querySelectorAll("[data-locked]")) element.hidden = !status || admin;
+    showPage();
+}
+
+/** Shows the page at the address. Without access to it that is the overview, and the page follows once unlocked. */
+function showPage() {
+    const page = status?.admin ? PAGES[location.pathname] ?? "overview" : "overview";
+    for (const section of document.querySelectorAll("main > .page")) section.hidden = section.id !== page;
+    for (const link of document.querySelectorAll(".tabs a")) {
+        if (PAGES[link.pathname] === page) link.setAttribute("aria-current", "page");
+        else link.removeAttribute("aria-current");
+    }
 }
 
 function loadCurrentPage() {
-    const page = PAGES[location.pathname] ?? "overview";
-    for (const section of document.querySelectorAll("main > .page")) section.hidden = section.id !== page;
-    for (const link of document.querySelectorAll(".tabs a")) {
-        if (link.pathname === location.pathname) link.setAttribute("aria-current", "page");
-        else link.removeAttribute("aria-current");
-    }
+    showPage();
     if (settingsLoaded && location.hash === "#admin_token") el("admin_token").focus();
     loadSettingsIfVisible();
 }
@@ -145,18 +214,28 @@ function showClock() {
 }
 
 function showTemperature(id, value, enabled, source) {
-    el(`${id}-temperature`).textContent = value == null ? "—" : `${value.toFixed(1)} °C`;
+    const reading = el(`${id}-temperature`);
+    reading.textContent = value == null ? "—" : `${value.toFixed(1).replace("-", "−")} °C`;
+    reading.classList.toggle("cold", value < 0);
     el(`${id}-status`).textContent = enabled ? (value == null ? "Waiting for a reading" : source) : "Disabled";
 }
 
 function showStatus(next) {
+    // A new admin token works only after the restart, so until then the clock may refuse this page.
+    if (restarting && (next.uptime_s < restarting.uptime || Date.now() > restarting.until)) restarting = null;
+    if (restarting) next.admin = true;
     if (status?.admin && !next.admin) clearSettings();
     status = next;
     statusAt = performance.now();
+    if (token && !status.admin) {
+        setToken("");
+        notify("The admin token was not accepted");
+    }
     const mode = el("mode");
     mode.textContent = status.updating ? "Updating" : status.setup ? "Setup network" : status.network_up ? "Online" : "Offline";
-    mode.dataset.state = status.updating || status.setup ? "warn" : status.network_up ? "on" : "off";
-    el("device").textContent = status.device;
+    mode.dataset.state = status.updating || status.setup ? "warn" : status.network_up ? "on" : "bad";
+    el("device").textContent = `${status.device} · v${status.firmware}`;
+    document.title = `${status.device} · esp32clock`;
     el("reset-device").textContent = status.device;
     showClock();
     showTemperature("outdoor", status.outdoor_temperature_c, status.mqtt_enabled, "From MQTT");
@@ -195,7 +274,7 @@ async function refreshStatus() {
         return next;
     } catch (_error) {
         el("mode").textContent = "Not answering";
-        el("mode").dataset.state = "off";
+        el("mode").dataset.state = "bad";
         el("status-error").textContent = "The clock does not answer";
         el("status-error").hidden = false;
         return null;
@@ -215,7 +294,10 @@ async function loadSettings() {
         }
         el("wifi_open").checked = false;
         el("token_remove").checked = false;
-        el("wifi_pass").placeholder = settings.wifi_pass_set ? "Saved. Leave empty to keep it" : "None saved";
+        showStored(el("wifi_pass"), settings.wifi_pass_set);
+        // Always empty: the clock has only a hash of the token, and this field is for a new one.
+        showStored(el("admin_token"), false);
+        el("network-details").open = settings.wifi_wpa2ent || !settings.v4dhcp;
         describeZone();
         forms.settings.querySelector("fieldset").disabled = false;
         settingsLoaded = true;
@@ -233,8 +315,10 @@ function readSettings() {
     for (const field of settingFields()) {
         if (field.type === "checkbox") settings[field.name] = field.checked;
         else if (field.type === "number") settings[field.name] = Number(field.value);
-        // Empty secrets are not sent, which keeps the saved ones.
-        else if (field.type !== "password" || field.value) settings[field.name] = field.value;
+        // Only a new secret is sent. An empty one would erase what is saved, which has checkboxes of its own. The eye
+        // changes the type of the field, so the type does not tell which ones are secret.
+        else if (!("secret" in field.dataset)) settings[field.name] = field.value;
+        else if (field.value && !field.dataset.stored) settings[field.name] = field.value;
     }
     if (el("wifi_open").checked) settings.wifi_pass = "";
     if (el("token_remove").checked) settings.admin_token = "";
@@ -345,7 +429,7 @@ onSubmit("login", "Checking…", async () => {
     const next = await api("status", {credential: candidate, signal: AbortSignal.timeout(4000)});
     if (!next.admin) throw new Error("The admin token is not valid");
     setToken(candidate);
-    el("token").value = "";
+    showStored(el("token"), false);
     showStatus(next);
     return "Unlocked";
 });
@@ -358,10 +442,11 @@ onSubmit("message", "Sending…", async (form) => {
 
 onSubmit("settings", "Saving…", async () => {
     const settings = readSettings();
-    await send("settings", settings, "PATCH");
+    const reply = await send("settings", settings, "PATCH");
+    restarting = {uptime: status.uptime_s, until: Date.now() + 60e3};
     if ("admin_token" in settings) setToken(settings.admin_token);
-    el("admin_token").value = "";
-    el("wifi_pass").value = "";
+    showStored(el("admin_token"), false);
+    showStored(el("wifi_pass"), reply.settings.wifi_pass_set);
     return "Saved. The clock restarts now, perhaps at another address. Reload this page in a moment.";
 });
 
@@ -420,6 +505,12 @@ for (const link of document.querySelectorAll("[data-page-link]")) {
     });
 }
 window.addEventListener("popstate", loadCurrentPage);
+addEyes();
+// A field that needs attention may be in a closed part of the form.
+document.addEventListener("invalid", ({target}) => {
+    const details = target.closest("details");
+    if (details) details.open = true;
+}, true);
 setupZoneSuggestions();
 loadCurrentPage();
 refreshStatus();

@@ -189,9 +189,9 @@ cargo build -r --no-default-features --features esp32c3,ws2812
 
 **Overview** (`/`) shows the clock's local time, recent outdoor temperature from MQTT, the latest local sensor
 reading, and a Device card with the firmware version, active OTA slot, bootloader rollback support, and memory use.
-The message form is on the same page. **Settings** (`/settings`) holds the clock and network configuration. **Manage**
-(`/manage`) provides firmware updates, restart, and factory reset. Update progress appears on every tab while the
-clock is writing firmware.
+**Settings** (`/settings`) holds the clock and network configuration. **Manage** (`/manage`) provides firmware updates,
+restart, and factory reset. With an admin token set, these two tabs and the message form on Overview appear only after
+unlocking. Update progress appears on every tab while the clock is writing firmware.
 
 The time zone field suggests every zone of the tz database. A city alone, such as `tallinn`, works too, and so does a
 POSIX TZ rule. The clock saves the name and gets the zone's rule from the table in the firmware, so an updated table
@@ -200,9 +200,13 @@ takes effect with the next firmware. A rule cannot express one-off exceptions to
 ### Admin token
 
 Without an admin token, anyone on the same network can change the clock. Set a token of 8 to 128 characters in
-Settings under Access. Use **Unlock** in the header to view settings, send messages, or use maintenance commands.
+Settings under Device. Use **Unlock** in the header to view settings, send messages, or use maintenance commands.
 **Lock** clears the token from the browser tab. Overview and the status API are public. The page uses plain HTTP,
 so enter the token on a trusted local network. If you lose it, hold the button for a factory reset.
+
+The eye button in a password or token field shows what is in it. For the saved WiFi password, the page then asks the
+clock for it, which the clock answers only once an admin token has been set. Anyone who has the token can read the
+password. On a clock without a token, anyone on the network could set one and then do the same, so set your own.
 
 ## Firmware updates
 
@@ -291,6 +295,7 @@ body. A raw firmware upload takes `application/octet-stream`.
 | `GET /api/v1/status`         |       | Clock, temperature, network, display, firmware, and update status |
 | `GET /api/v1/settings`       | yes   | Settings. `wifi_pass_set` stands for the password                |
 | `PATCH /api/v1/settings`     | yes   | Changes the settings named in the body, and restarts             |
+| `GET /api/v1/settings/secrets` | yes | The saved WiFi password. Refused (403) while no admin token is set |
 | `POST /api/v1/message`       | yes   | `{"msg": "Hello world!"}`: shows a message                       |
 | `POST /api/v1/firmware`      | yes   | A firmware image as the raw body. `?force=true` allows an older version |
 | `POST /api/v1/firmware/url`  | yes   | `{"url": "https://..."}`: downloads the image. Optional: `"ca_pem": "..."`, `"insecure": true`, `"force": true` |

@@ -125,6 +125,15 @@ impl MyConfig {
         Ok(settings)
     }
 
+    /// Only the secrets, which `public()` leaves out.
+    pub fn secrets(&self) -> anyhow::Result<Value> {
+        let mut settings = self.json()?;
+        if let Some(settings) = settings.as_object_mut() {
+            settings.retain(|name, _| SECRETS.contains(&name.as_str()));
+        }
+        Ok(settings)
+    }
+
     /// These settings with the named ones changed, if the result is valid.
     pub fn changed(&self, changes: Map<String, Value>) -> anyhow::Result<Self> {
         let mut settings = self.json()?;

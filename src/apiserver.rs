@@ -118,6 +118,7 @@ pub async fn run_api_server(state: SharedState) -> anyhow::Result<()> {
         .route("/index.css", asset!("index.css", "text/css; charset=utf-8"))
         .route("/api/v1/status", get(status))
         .route("/api/v1/settings", get(settings).patch(change_settings))
+        .route("/api/v1/settings/secrets", get(secrets))
         .route("/api/v1/message", post(message))
         .route("/api/v1/firmware", post(firmware))
         .route("/api/v1/firmware/url", post(firmware_from_url))
@@ -298,6 +299,19 @@ async fn status(State(state): State<SharedState>, headers: HeaderMap) -> Reply {
 async fn settings(State(state): State<SharedState>, headers: HeaderMap) -> Reply {
     admin(&state, &headers)?;
     ok(state.config.public()?)
+}
+
+/// The web page asks for these only when the user wants to see a saved password.
+async fn secrets(State(state): State<SharedState>, headers: HeaderMap) -> Reply {
+    admin(&state, &headers)?;
+    // Everyone on the network is an admin of an open clock, but should not get the WiFi password.
+    if state.admin_token.is_none() {
+        return Err(ApiError(
+            StatusCode::FORBIDDEN,
+            "Saved passwords can be shown only after an admin token has been set".into(),
+        ));
+    }
+    ok(state.config.secrets()?)
 }
 
 async fn change_settings(State(state): State<SharedState>, request: Request) -> Reply {

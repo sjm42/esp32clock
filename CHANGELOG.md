@@ -6,6 +6,12 @@ routine dependency maintenance.
 
 ## Unreleased
 
+- The web UI has the look of `esp32temp`, including its dark mode, with the settings grouped into cards.
+- With an admin token set, the Settings and Manage tabs and the message form appear only after unlocking.
+- Password and token fields have a button that shows their content. The saved WiFi password is fetched only when asked
+  for, from the new `GET /api/v1/settings/secrets`, which needs an admin token to be set. Set one on every clock:
+  without it, anyone on the network can set a token of their own and then read the password.
+
 ## 3.1.0 — 2027-01-01
 
 - Firmware updates from a URL work over HTTPS too. The clock checks the server against the public CAs, or against a CA

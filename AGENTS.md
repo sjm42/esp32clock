@@ -62,6 +62,8 @@
 - Do not commit real WiFi/MQTT credentials.
 - `MyConfig` field order is the NVS format, and firmware 2 devices still hold it. Add settings to `Stored` with a new NVS key, and keep reading the old ones: a failed read loses the WiFi credentials of a remote clock.
 - Every request that changes something must check the admin token and the content type (`admin_json()`), which keeps other web sites out.
+- `GET /api/v1/settings` never returns secrets. Only `/api/v1/settings/secrets` does, and only once an admin token is set. Name new secrets in `SECRETS`, and mark their fields on the page with `data-secret`.
+- `static/` follows the look of `web/` in `esp32temp`.
 - `FW_PROJECT` tells the images of the display backends apart. Do not change it, or devices refuse the update.
 - HTTPS firmware downloads check certificates by default. `insecure` skips this for one download through a per-connection hook in `src/ota.rs`. Keep `CONFIG_ESP_TLS_SKIP_SERVER_CERT_VERIFY` off, since it affects every TLS client.
 - Nothing may restart the device while `state.updating` is set, except the update itself and the button.
