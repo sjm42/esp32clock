@@ -6,6 +6,8 @@ routine dependency maintenance.
 
 ## Unreleased
 
+- `libc` is no longer held at 0.2.191. `esp-idf-sys` 0.39.1 builds with the current version.
+
 ## 3.0.6 — 2027-01-01
 
 - Updated dependencies, including the ESP-IDF Rust crates (`esp-idf-svc` 0.54.3) and jiff 1.2.

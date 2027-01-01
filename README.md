@@ -112,7 +112,6 @@ cargo tree --invert <crate>@<version>
 Keep `esp-idf-hal`, `esp-idf-svc`, `esp-idf-sys`, `embedded-svc`, and the
 pinned `ESP_IDF_VERSION` in `.cargo/config.toml` aligned. Treat ESP-IDF version
 bumps as platform upgrades and verify both display backends after changing them.
-The `libc` pin keeps the `flock` declaration checked by `esp-idf-sys` 0.39.0.
 
 ## Cargo features
 
