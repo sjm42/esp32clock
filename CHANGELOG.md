@@ -6,6 +6,8 @@ routine dependency maintenance.
 
 ## Unreleased
 
+## 3.1.0 — 2027-01-01
+
 - Firmware updates from a URL work over HTTPS too. The clock checks the server against the public CAs, or against a CA
   certificate given with the URL. The check can be skipped for one download, for self-signed servers. In the API these
   are `ca_pem` and `insecure` of `POST /api/v1/firmware/url`. The first update to this version still needs a plain
