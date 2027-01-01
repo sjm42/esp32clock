@@ -6,6 +6,10 @@ routine dependency maintenance.
 
 ## Unreleased
 
+## 3.0.6 — 2027-01-01
+
+- Updated dependencies, including the ESP-IDF Rust crates (`esp-idf-svc` 0.54.3) and jiff 1.2.
+
 ## 3.0.5 — 2026-12-31
 
 - The build needs no git checkout, and no longer runs `git` for values that the firmware never used.
