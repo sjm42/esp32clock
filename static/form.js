@@ -17,6 +17,8 @@ let loadingSettings;
 let noticeTimer;
 /** Set when saved settings wait for a restart: the uptime then, and when to stop waiting. */
 let restarting;
+/** The broker that the saved MQTT password is for. */
+let savedBroker = "";
 
 class ApiError extends Error {
     constructor(status, message) {
@@ -127,11 +129,30 @@ function addEyes() {
             input.dataset.stored = "";
         });
         input.addEventListener("input", () => { input.dataset.stored = ""; });
-        // An empty field keeps the saved secret, so it shows that there is one.
+        // An empty field keeps the saved secret, so it shows that there is one. An optional secret is erased instead.
         input.addEventListener("blur", () => {
-            if (input.dataset.saved && !input.value) showStored(input, true);
+            if (input.dataset.saved && !input.value && !("optional" in input.dataset)) showStored(input, true);
         });
     }
+}
+
+const brokerHost = (url) => url.trim().replace(/^.*?:\/\//, "").replace(/[/?#].*$/, "").replace(/^.*@/, "").replace(/:\d*$/, "").toLowerCase();
+
+/** The clock never sends the password of one broker to another, so it is not shown for another either. */
+function followBroker() {
+    const input = el("mqtt_password");
+    const moved = brokerHost(el("mqtt_url").value) !== brokerHost(savedBroker);
+    if (moved && input.dataset.stored) {
+        showStored(input, false);
+        input.dataset.moved = "yes";
+    } else if (!moved && input.dataset.moved) {
+        input.dataset.moved = "";
+        if (!input.value) showStored(input, true);
+    }
+}
+
+function showVerify() {
+    el("verify-off").hidden = el("mqtt_verify").checked || !/^(mqtts|wss):/i.test(el("mqtt_url").value.trim());
 }
 
 function clearSettings() {
@@ -213,11 +234,11 @@ function showClock() {
     el("clock-date").textContent = dateFormat.format(local);
 }
 
-function showTemperature(id, value, enabled, source) {
-    const reading = el(`${id}-temperature`);
+function showTemperature(value, enabled) {
+    const reading = el("outdoor-temperature");
     reading.textContent = value == null ? "—" : `${value.toFixed(1).replace("-", "−")} °C`;
     reading.classList.toggle("cold", value < 0);
-    el(`${id}-status`).textContent = enabled ? (value == null ? "Waiting for a reading" : source) : "Disabled";
+    el("outdoor-status").textContent = enabled ? (value == null ? "Waiting for a reading" : "From MQTT") : "Disabled";
 }
 
 function showStatus(next) {
@@ -238,12 +259,13 @@ function showStatus(next) {
     document.title = `${status.device} · esp32clock`;
     el("reset-device").textContent = status.device;
     showClock();
-    showTemperature("outdoor", status.outdoor_temperature_c, status.mqtt_enabled, "From MQTT");
-    showTemperature("sensor", status.sensor_temperature_c, status.sensor_enabled, "Last DS18B20 reading");
+    showTemperature(status.outdoor_temperature_c, status.mqtt_enabled);
     const kb = (bytes) => `${Math.round(bytes / 1024)} KiB`;
     showFacts("status", {
         Address: status.network_up ? status.address : "Offline",
         Display: `${status.display.toUpperCase()} · ${status.display_enabled ? "Enabled" : "Off"}`,
+        MQTT: !status.mqtt_enabled ? "Off" : (status.mqtt_online ? "Connected" : "Not connected")
+            + (!status.mqtt_tls ? "" : status.mqtt_verified ? " · TLS" : " · TLS, certificate not checked"),
         Firmware: status.firmware,
         "Active OTA slot": status.slot,
         "Bootloader rollback": status.rollback ? "Supported" : "USB flash required",
@@ -297,6 +319,11 @@ async function loadSettings() {
         showStored(el("wifi_pass"), settings.wifi_pass_set);
         // Always empty: the clock has only a hash of the token, and this field is for a new one.
         showStored(el("admin_token"), false);
+        savedBroker = settings.mqtt_url;
+        el("mqtt_password").dataset.moved = "";
+        showStored(el("mqtt_password"), settings.mqtt_password_set);
+        showVerify();
+        el("mqtt-details").open = Boolean(settings.mqtt_ca);
         el("network-details").open = settings.wifi_wpa2ent || !settings.v4dhcp;
         describeZone();
         forms.settings.querySelector("fieldset").disabled = false;
@@ -315,10 +342,10 @@ function readSettings() {
     for (const field of settingFields()) {
         if (field.type === "checkbox") settings[field.name] = field.checked;
         else if (field.type === "number") settings[field.name] = Number(field.value);
-        // Only a new secret is sent. An empty one would erase what is saved, which has checkboxes of its own. The eye
-        // changes the type of the field, so the type does not tell which ones are secret.
+        // Only a new secret is sent. An empty one would erase what is saved, which has checkboxes of its own unless the
+        // secret is optional. The eye changes the type of the field, so the type does not tell which ones are secret.
         else if (!("secret" in field.dataset)) settings[field.name] = field.value;
-        else if (field.value && !field.dataset.stored) settings[field.name] = field.value;
+        else if (!field.dataset.stored && (field.value || "optional" in field.dataset)) settings[field.name] = field.value;
     }
     if (el("wifi_open").checked) settings.wifi_pass = "";
     if (el("token_remove").checked) settings.admin_token = "";
@@ -447,6 +474,8 @@ onSubmit("settings", "Saving…", async () => {
     if ("admin_token" in settings) setToken(settings.admin_token);
     showStored(el("admin_token"), false);
     showStored(el("wifi_pass"), reply.settings.wifi_pass_set);
+    savedBroker = reply.settings.mqtt_url;
+    showStored(el("mqtt_password"), reply.settings.mqtt_password_set);
     return "Saved. The clock restarts now, perhaps at another address. Reload this page in a moment.";
 });
 
@@ -506,6 +535,11 @@ for (const link of document.querySelectorAll("[data-page-link]")) {
 }
 window.addEventListener("popstate", loadCurrentPage);
 addEyes();
+el("mqtt_url").addEventListener("input", () => {
+    followBroker();
+    showVerify();
+});
+el("mqtt_verify").addEventListener("change", showVerify);
 // A field that needs attention may be in a closed part of the form.
 document.addEventListener("invalid", ({target}) => {
     const details = target.closest("details");

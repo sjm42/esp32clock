@@ -8,9 +8,19 @@ routine dependency maintenance.
 
 - The web UI has the look of `esp32temp`, including its dark mode, with the settings grouped into cards.
 - With an admin token set, the Settings and Manage tabs and the message form appear only after unlocking.
-- Password and token fields have a button that shows their content. The saved WiFi password is fetched only when asked
-  for, from the new `GET /api/v1/settings/secrets`, which needs an admin token to be set. Set one on every clock:
-  without it, anyone on the network can set a token of their own and then read the password.
+- Password and token fields have a button that shows their content. Saved passwords are fetched only when asked for,
+  from the new `GET /api/v1/settings/secrets`, which needs an admin token to be set. Set one on every clock: without it,
+  anyone on the network can set a token of their own and then read the passwords.
+- MQTT can log in with a username and password, and supports `mqtts://`. The broker's certificate is checked against the
+  public CAs or a saved CA certificate, or not at all if the check is turned off. The new settings are `mqtt_username`,
+  `mqtt_password`, `mqtt_ca`, and `mqtt_verify`, and the status has `mqtt_online`, `mqtt_tls`, and `mqtt_verified`.
+- Fixed MQTT staying silent after the broker restarted or the connection broke. The clock connected again but did not
+  subscribe again, and received nothing until it was restarted.
+- Removed support for the DS18B20 temperature sensor, with the settings `sensor_enable` and `sensor_topic` and the
+  status fields `sensor_enabled` and `sensor_temperature_c`. Requests that change these settings are refused. GPIO 10
+  is free.
+- Settings are saved in a new format. Those of older firmware carry over, and stay in place for a return to it. Changes
+  made with this version are then lost, such as a new WiFi password.
 
 ## 3.1.0 — 2027-01-01
 

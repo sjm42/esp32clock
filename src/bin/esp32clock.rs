@@ -10,7 +10,6 @@ use esp_idf_hal::{
 use esp_idf_svc::{eventloop::EspSystemEventLoop, nvs, ping, timer::EspTaskTimerService, wifi::WifiDriver};
 use esp_idf_sys::esp;
 use esp32clock::*;
-use one_wire_bus::OneWire;
 
 /// The descriptor of `esp_idf_sys::esp_app_desc!`, with the display backend in the project name.
 #[unsafe(no_mangle)]
@@ -141,27 +140,8 @@ fn run() -> anyhow::Result<()> {
     let mypins = MyPins { spi, sclk, sdo, cs };
 
     let activity_led = gpio::PinDriver::output(pins.gpio8.degrade_output())?;
-    let onewire_pin = gpio::PinDriver::input_output_od(pins.gpio10.degrade_input_output(), Pull::Up)?;
-    let mut one_wire_bus =
-        OneWire::new(onewire_pin).map_err(|error| anyhow::anyhow!("Could not initialize OneWire: {error:?}"))?;
-    let onewire_addr = if ap_mode {
-        info!("Sensor is disabled in AP mode.");
-        one_wire_bus::Address(0)
-    } else if config.sensor_enable {
-        info!("Sensor: scanning 1-wire devices...");
 
-        if let Ok(a) = scan_1wire(&mut one_wire_bus) {
-            info!("Onewire response: {a:#?}");
-            a
-        } else {
-            one_wire_bus::Address(0)
-        }
-    } else {
-        info!("Sensor is disabled.");
-        one_wire_bus::Address(0)
-    };
-
-    let state = Box::pin(MyState::new(ap_mode, stored, nvs, onewire_addr, tz, slot, activity_led));
+    let state = Box::pin(MyState::new(ap_mode, stored, nvs, tz, slot, activity_led));
     let shared_state = Arc::new(state);
 
     let wifidriver = WifiDriver::new(peripherals.modem, sysloop.clone(), Some(nvs_default_partition))?;
@@ -179,7 +159,6 @@ fn run() -> anyhow::Result<()> {
             tokio::select! {
                 result = Box::pin(poll_reset(shared_state.clone(), button)) => { error!("poll_reset() ended: {result:?}"); }
                 result = Box::pin(run_clock(shared_state.clone(), mypins)) => { error!("run_clock() ended: {result:?}"); }
-                result = Box::pin(poll_sensor(shared_state.clone(), one_wire_bus)) => { error!("poll_sensor() ended: {result:?}"); }
                 result = Box::pin(run_mqtt(shared_state.clone())) => { error!("run_mqtt() ended: {result:?}"); }
                 result = Box::pin(run_api_server(shared_state.clone())) => { error!("run_api_server() ended: {result:?}"); }
                 result = Box::pin(wifi_loop.run(wifidriver, sysloop, timer)) => { error!("wifi_loop.run() ended: {result:?}"); }

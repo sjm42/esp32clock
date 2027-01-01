@@ -1,5 +1,6 @@
 // config.rs
 
+use anyhow::Context;
 use crc::{CRC_32_ISCSI, Crc};
 use esp_idf_svc::nvs;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
@@ -8,13 +9,20 @@ use sha2::{Digest, Sha256};
 
 use crate::*;
 
-/// Firmware 3 stores `Stored` here.
-const CONFIG_NAME: &str = "cfg_v2";
-/// Firmware 2 stored `MyConfig` alone here. It is read until new settings are saved, and stays for a rollback.
-const LEGACY_CONFIG_NAME: &str = "cfg";
+/// `Stored` is kept here, but for the CA certificate.
+const CONFIG_NAME: &str = "cfg_v3";
+/// The CA certificate has a place of its own. Lack of space for it must not put the other settings at risk.
+const CA_NAME: &str = "mqtt_ca";
+/// Firmware 3.0 and 3.1 stored `OldStored` here. It is read until new settings are saved, and stays for a rollback.
+const V2_CONFIG_NAME: &str = "cfg_v2";
+/// Firmware 2 stored `OldConfig` alone here, which is treated likewise.
+const V1_CONFIG_NAME: &str = "cfg";
 const MAX_STORED_BYTES: usize = 1024;
 const DEFAULT_API_PORT: u16 = 80;
-const SECRETS: [&str; 1] = ["wifi_pass"];
+/// Most of the NVS partition is taken, and has to hold this next to two copies of the settings.
+const MAX_MQTT_CA_BYTES: usize = 3072;
+const MAX_MQTT_LOGIN_BYTES: usize = 128;
+const SECRETS: [&str; 2] = ["wifi_pass", "mqtt_password"];
 
 pub type TokenHash = [u8; 32];
 
@@ -44,14 +52,17 @@ pub struct MyConfig {
     pub mqtt_enable: bool,
     pub mqtt_url: String,
     pub mqtt_topic: String,
+    pub mqtt_username: String,
+    pub mqtt_password: String,
+    /// Check the broker's certificate, against `mqtt_ca` if there is one and the public CAs otherwise.
+    pub mqtt_verify: bool,
+    /// In PEM format.
+    pub mqtt_ca: String,
 
     pub lang: MyLang,
     pub tz: String,
     pub lat: f32,
     pub lon: f32,
-
-    pub sensor_enable: bool,
-    pub sensor_topic: String,
 
     pub led_intensity_day: u8,
     pub led_intensity_night: u8,
@@ -64,6 +75,76 @@ pub struct Stored {
     pub config: MyConfig,
     /// SHA-256 of the admin token.
     pub admin_token: Option<TokenHash>,
+}
+
+/// The settings up to firmware 3.1. Their order is a storage format, so this must not change.
+#[allow(dead_code, reason = "the settings of the DS18B20 sensor are only skipped")]
+#[derive(Deserialize)]
+struct OldConfig {
+    port: u16,
+    wifi_ssid: String,
+    wifi_pass: String,
+    wifi_wpa2ent: bool,
+    wifi_username: String,
+    v4dhcp: bool,
+    v4addr: net::Ipv4Addr,
+    v4mask: u8,
+    v4gw: net::Ipv4Addr,
+    dns1: net::Ipv4Addr,
+    dns2: net::Ipv4Addr,
+    mqtt_enable: bool,
+    mqtt_url: String,
+    mqtt_topic: String,
+    lang: MyLang,
+    tz: String,
+    lat: f32,
+    lon: f32,
+    sensor_enable: bool,
+    sensor_topic: String,
+    led_intensity_day: u8,
+    led_intensity_night: u8,
+    display_shutoff_enable: bool,
+}
+
+#[derive(Deserialize)]
+struct OldStored {
+    config: OldConfig,
+    admin_token: Option<TokenHash>,
+}
+
+impl From<OldStored> for Stored {
+    fn from(
+        OldStored {
+            config: old,
+            admin_token,
+        }: OldStored,
+    ) -> Self {
+        let config = MyConfig {
+            port: old.port,
+            wifi_ssid: old.wifi_ssid,
+            wifi_pass: old.wifi_pass,
+            wifi_wpa2ent: old.wifi_wpa2ent,
+            wifi_username: old.wifi_username,
+            v4dhcp: old.v4dhcp,
+            v4addr: old.v4addr,
+            v4mask: old.v4mask,
+            v4gw: old.v4gw,
+            dns1: old.dns1,
+            dns2: old.dns2,
+            mqtt_enable: old.mqtt_enable,
+            mqtt_url: old.mqtt_url,
+            mqtt_topic: old.mqtt_topic,
+            lang: old.lang,
+            tz: old.tz,
+            lat: old.lat,
+            lon: old.lon,
+            led_intensity_day: old.led_intensity_day,
+            led_intensity_night: old.led_intensity_night,
+            display_shutoff_enable: old.display_shutoff_enable,
+            ..MyConfig::default()
+        };
+        Self { config, admin_token }
+    }
 }
 
 impl Default for MyConfig {
@@ -89,14 +170,15 @@ impl Default for MyConfig {
             mqtt_enable: false,
             mqtt_url: "mqtt://127.0.0.1:1883".into(),
             mqtt_topic: "out_temperature".into(),
+            mqtt_username: String::new(),
+            mqtt_password: String::new(),
+            mqtt_verify: true,
+            mqtt_ca: String::new(),
 
             lang: MyLang::Eng,
             tz: "Europe/Helsinki".into(),
             lat: 61.5, // Tampere
             lon: 23.8, //
-
-            sensor_enable: false,
-            sensor_topic: String::new(),
 
             led_intensity_day: 4,
             led_intensity_night: 0,
@@ -137,6 +219,7 @@ impl MyConfig {
     /// These settings with the named ones changed, if the result is valid.
     pub fn changed(&self, changes: Map<String, Value>) -> anyhow::Result<Self> {
         let mut settings = self.json()?;
+        let keep_mqtt_password = changes.contains_key("mqtt_password");
         for (name, value) in changes {
             match settings.get_mut(&name) {
                 Some(setting) => *setting = value,
@@ -146,7 +229,12 @@ impl MyConfig {
                 bail!("{name}: {error}");
             }
         }
-        MyConfig::deserialize(&settings)?.validated()
+        let mut config = MyConfig::deserialize(&settings)?;
+        if !keep_mqtt_password && broker::host(&config.mqtt_url) != broker::host(&self.mqtt_url) {
+            // Never send the password of one broker to another.
+            config.mqtt_password.clear();
+        }
+        config.validated()
     }
 
     fn validated(mut self) -> anyhow::Result<Self> {
@@ -177,6 +265,21 @@ impl MyConfig {
             bail!("The IPv4 mask length must be 0 to 30");
         }
 
+        self.mqtt_url = self.mqtt_url.trim().to_owned();
+        if self.mqtt_enable && broker::tls(&self.mqtt_url).is_none() {
+            bail!("The MQTT broker must be like mqtt://broker.example:1883 or mqtts://broker.example:8883");
+        }
+        if self.mqtt_username.len().max(self.mqtt_password.len()) > MAX_MQTT_LOGIN_BYTES {
+            bail!("The MQTT username and password must have at most {MAX_MQTT_LOGIN_BYTES} bytes");
+        }
+        if self.mqtt_username.contains('\0') || self.mqtt_password.contains('\0') {
+            bail!("The MQTT username and password must not have NUL characters");
+        }
+        self.mqtt_ca = self.mqtt_ca.trim().to_owned();
+        if !self.mqtt_ca.is_empty() && !is_certificate(&self.mqtt_ca, MAX_MQTT_CA_BYTES) {
+            bail!("The MQTT CA certificate must be in PEM format and have at most {MAX_MQTT_CA_BYTES} characters");
+        }
+
         self.tz = match timezone::canonical(&self.tz) {
             Some(tz) => tz.to_owned(),
             None => bail!("Unknown time zone {:?}", self.tz),
@@ -197,31 +300,45 @@ impl MyConfig {
 
 impl Stored {
     pub fn from_nvs(nvs: &nvs::EspNvs<nvs::NvsDefault>) -> Option<Self> {
-        read(nvs, CONFIG_NAME).or_else(|| {
-            let config = read(nvs, LEGACY_CONFIG_NAME)?;
-            info!("Using the settings of firmware 2");
-            Some(Self {
-                config,
-                admin_token: None,
+        let mut stored: Self = read(nvs, CONFIG_NAME)
+            .or_else(|| {
+                let old: OldStored = read(nvs, V2_CONFIG_NAME)?;
+                info!("Using the settings of firmware 3.1 or older");
+                Some(old.into())
             })
-        })
+            .or_else(|| {
+                let config = read(nvs, V1_CONFIG_NAME)?;
+                info!("Using the settings of firmware 2");
+                let admin_token = None;
+                Some(OldStored { config, admin_token }.into())
+            })?;
+        stored.config.mqtt_ca = read_ca(nvs).unwrap_or_else(|error| {
+            error!("Could not read the MQTT CA certificate from nvs: {error:#}");
+            String::new()
+        });
+        Some(stored)
     }
 
     pub fn to_nvs(&self, nvs: &mut nvs::EspNvs<nvs::NvsDefault>) -> anyhow::Result<()> {
+        let mut settings = self.clone();
+        let ca = std::mem::take(&mut settings.config.mqtt_ca);
         let crc = Crc::<u32>::new(&CRC_32_ISCSI);
-        let data = postcard::to_allocvec_crc32(self, crc.digest())?;
+        let data = postcard::to_allocvec_crc32(&settings, crc.digest())?;
         if data.len() > MAX_STORED_BYTES {
             bail!("The settings are too long");
         }
-        nvs.set_blob(CONFIG_NAME, &data)?;
+        write_ca(nvs, &ca).context("Could not save the MQTT CA certificate")?;
+        nvs.set_blob(CONFIG_NAME, &data)
+            .context("Could not save the settings")?;
         info!("Saved {} bytes of settings to nvs.", data.len());
         Ok(())
     }
 
-    /// Restore the defaults, and forget the admin token and everything that firmware 2 stored.
+    /// Restore the defaults, and forget the admin token and everything that older firmware stored.
     pub fn factory_reset(nvs: &mut nvs::EspNvs<nvs::NvsDefault>) -> anyhow::Result<()> {
         Self::default().to_nvs(nvs)?;
-        nvs.remove(LEGACY_CONFIG_NAME)?;
+        nvs.remove(V2_CONFIG_NAME)?;
+        nvs.remove(V1_CONFIG_NAME)?;
         nvs.remove(AP_MODE_NVS_KEY)?;
         Ok(())
     }
@@ -241,6 +358,34 @@ fn read<T: DeserializeOwned>(nvs: &nvs::EspNvs<nvs::NvsDefault>, name: &str) -> 
     postcard::from_bytes_crc32(data, crc.digest())
         .inspect_err(|error| error!("Could not decode {name} from nvs: {error}"))
         .ok()
+}
+
+fn read_ca(nvs: &nvs::EspNvs<nvs::NvsDefault>) -> anyhow::Result<String> {
+    let Some(len) = nvs.blob_len(CA_NAME)? else {
+        return Ok(String::new());
+    };
+    let mut buffer = vec![0_u8; len];
+    let data = nvs.get_blob(CA_NAME, &mut buffer)?.unwrap_or_default();
+    Ok(std::str::from_utf8(data)?.to_owned())
+}
+
+fn write_ca(nvs: &mut nvs::EspNvs<nvs::NvsDefault>, ca: &str) -> anyhow::Result<()> {
+    if ca.is_empty() {
+        nvs.remove(CA_NAME)?;
+    } else if !read_ca(nvs).is_ok_and(|saved| saved == ca) && nvs.set_blob(CA_NAME, ca.as_bytes()).is_err() {
+        // There may not be space for the old and the new one at once.
+        nvs.remove(CA_NAME)?;
+        nvs.set_blob(CA_NAME, ca.as_bytes())?;
+    }
+    Ok(())
+}
+
+/// Whether the text looks like one or more certificates in PEM format.
+pub(crate) fn is_certificate(pem: &str, max_len: usize) -> bool {
+    pem.len() <= max_len
+        && pem.starts_with("-----BEGIN CERTIFICATE-----")
+        && pem.ends_with("-----END CERTIFICATE-----")
+        && !pem.contains('\0')
 }
 
 pub fn token_hash(token: &str) -> TokenHash {

@@ -2,7 +2,7 @@
 
 ## Project Structure & Module Organization
 - `src/bin/esp32clock.rs`: firmware entrypoint and task orchestration.
-- `src/*.rs`: core modules (`clock`, `display`, `wifi`, `mqtt`, `apiserver`, `config`, `state`, `onewire`, `ota`, `timezone`, `version`, `font`, `ws2812`).
+- `src/*.rs`: core modules (`clock`, `display`, `wifi`, `mqtt`, `apiserver`, `config`, `state`, `broker`, `ota`, `timezone`, `version`, `font`, `ws2812`).
 - `static/`: web UI served by the API server (`index.html`, `form.js`, `index.css`, `logo.svg`). It uses only the REST API.
 - `src/zones.rs`: generated time zone table. Update with `./make_zones.py > src/zones.rs`.
 - `pics/`: hardware/demo images for docs.
@@ -32,7 +32,7 @@
 - Run `cargo fmt` and both backend-specific `cargo clippy` commands before committing.
 
 ## Testing Guidelines
-- The firmware has no unit-test harness (`harness = false` for the binary). Modules without ESP dependencies (`latin9`, `timezone`, `version`) have tests that `./test_host` runs on the host.
+- The firmware has no unit-test harness (`harness = false` for the binary). Modules without ESP dependencies (`broker`, `latin9`, `timezone`, `version`) have tests that `./test_host` runs on the host.
 - Treat validation as:
   - static checks: `cargo clippy --all-targets`, `cargo clippy --all-targets --no-default-features --features esp32c3,ws2812`, and `cargo fmt --check`
   - device smoke tests: `./flash` or `./flash_ws2812`, normal WiFi bring-up, short-press AP-mode entry, long-press factory reset, settings read/write, MQTT message handling, and display behavior.
@@ -60,12 +60,13 @@
 
 ## Security & Configuration Tips
 - Do not commit real WiFi/MQTT credentials.
-- `MyConfig` field order is the NVS format, and firmware 2 devices still hold it. Add settings to `Stored` with a new NVS key, and keep reading the old ones: a failed read loses the WiFi credentials of a remote clock.
+- `Stored` and `MyConfig` field order is the NVS format of `cfg_v3`. Put new settings under a new NVS key, or convert as `OldStored` does for `cfg_v2` and `cfg`, and keep reading the old ones: a failed read loses the WiFi credentials of a remote clock. Never change `OldConfig`.
+- Nothing in `mqtt.rs` may wait for the MQTT client inside `event_loop()`, which would deadlock.
 - Every request that changes something must check the admin token and the content type (`admin_json()`), which keeps other web sites out.
 - `GET /api/v1/settings` never returns secrets. Only `/api/v1/settings/secrets` does, and only once an admin token is set. Name new secrets in `SECRETS`, and mark their fields on the page with `data-secret`.
 - `static/` follows the look of `web/` in `esp32temp`.
 - `FW_PROJECT` tells the images of the display backends apart. Do not change it, or devices refuse the update.
-- HTTPS firmware downloads check certificates by default. `insecure` skips this for one download through a per-connection hook in `src/ota.rs`. Keep `CONFIG_ESP_TLS_SKIP_SERVER_CERT_VERIFY` off, since it affects every TLS client.
+- `insecure` skips the certificate check for one firmware download, and `mqtt_verify` for MQTT, through a per-connection hook in `src/ota.rs`. Keep `CONFIG_ESP_TLS_SKIP_SERVER_CERT_VERIFY` off, since it affects every TLS client.
 - Nothing may restart the device while `state.updating` is set, except the update itself and the button.
 - Use environment variables (`WIFI_SSID`, `WIFI_PASS`, `API_PORT`, `MCU`, `ESP_IDF_VERSION`, `CRATE_CC_NO_DEFAULTS`) for local overrides.
 - Keep ESP-IDF version changes deliberate; verify compatibility before upgrading pinned versions.
@@ -75,5 +76,4 @@
   - WS2812 build: GPIO7 = data output
   - GPIO8 = status LED
   - GPIO9 = setup/reset button
-  - GPIO10 = DS18B20
-- In AP mode the firmware should keep only setup-relevant behavior active: web UI, AP networking, display status, and explicit reset flows. MQTT, sensor polling, sensor scanning, and ping watchdog logic should remain disabled there.
+- In AP mode the firmware should keep only setup-relevant behavior active: web UI, AP networking, display status, and explicit reset flows. MQTT and ping watchdog logic should remain disabled there.

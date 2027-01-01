@@ -71,11 +71,6 @@
             <p class="reading" id="outdoor-temperature">—</p>
             <p class="hint" id="outdoor-status"></p>
         </article>
-        <article class="panel">
-            <h2>Local sensor</h2>
-            <p class="reading" id="sensor-temperature">—</p>
-            <p class="hint" id="sensor-status"></p>
-        </article>
     </div>
     <article class="panel">
         <h2>Device</h2>
@@ -127,12 +122,28 @@
                 <h2>MQTT</h2>
                 <label class="choice"><input type="checkbox" id="mqtt_enable" name="mqtt_enable"> Connect to an MQTT broker</label>
                 <div class="grid">
-                    <label>Broker<input type="text" id="mqtt_url" name="mqtt_url" spellcheck="false" placeholder="mqtt://broker.example:1883"></label>
+                    <label>Broker<input type="text" id="mqtt_url" name="mqtt_url" spellcheck="false" placeholder="mqtts://broker.example:8883">
+                        <small>mqtt:// is unencrypted, mqtts:// uses TLS.</small></label>
                     <label>Outdoor temperature topic<input type="text" id="mqtt_topic" name="mqtt_topic" spellcheck="false"></label>
-                    <label>Sensor topic<input type="text" id="sensor_topic" name="sensor_topic" spellcheck="false"></label>
+                    <label>Username <span class="hint">(optional)</span>
+                        <input type="text" id="mqtt_username" name="mqtt_username" maxlength="128" spellcheck="false" autocomplete="off"></label>
+                    <label>Password <span class="hint">(optional)</span>
+                        <input type="password" id="mqtt_password" name="mqtt_password" maxlength="128" autocomplete="new-password"
+                            data-secret data-optional></label>
                 </div>
-                <label class="choice"><input type="checkbox" id="sensor_enable" name="sensor_enable"> Publish the DS18B20 sensor</label>
                 <label class="choice"><input type="checkbox" id="display_shutoff_enable" name="display_shutoff_enable"> Let MQTT turn the display off</label>
+                <label class="choice"><input type="checkbox" id="mqtt_verify" name="mqtt_verify"> Check the broker's TLS certificate</label>
+                <p class="hint" id="verify-off" hidden>The connection is encrypted, but anyone able to intercept it can pose as the
+                    broker and read the MQTT password. For a self-signed broker you can keep the check on by pasting its
+                    certificate below.</p>
+                <details id="mqtt-details">
+                    <summary>Private CA or self-signed certificate</summary>
+                    <label>Certificate in PEM format
+                        <textarea id="mqtt_ca" name="mqtt_ca" rows="4" maxlength="3072" spellcheck="false" autocomplete="off"
+                            placeholder="-----BEGIN CERTIFICATE-----"></textarea>
+                        <small>Leave empty for a broker with a publicly trusted certificate. The certificate must name the address used
+                            above.</small></label>
+                </details>
             </article>
 
             <article class="panel">

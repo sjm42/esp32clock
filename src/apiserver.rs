@@ -249,17 +249,15 @@ fn restart_soon(state: SharedState) {
 async fn status(State(state): State<SharedState>, headers: HeaderMap) -> Reply {
     let now = utc_now().as_second();
     let mqtt_enabled = state.config.mqtt_enable && !state.ap_mode;
-    let sensor_enabled = state.config.sensor_enable && !state.ap_mode;
+    let mqtt_tls = broker::tls(&state.config.mqtt_url).unwrap_or_default();
     let received_at = *state.temp_t.read().await;
     let outdoor = *state.temp.read().await;
-    let sensor = *state.meas.read().await;
     let outdoor = (mqtt_enabled
         && outdoor.is_finite()
         && outdoor > NO_TEMP
         && received_at > 0
         && now.saturating_sub(received_at) <= 3600)
         .then_some(outdoor);
-    let sensor = (sensor_enabled && sensor.is_finite() && sensor > NO_TEMP).then_some(sensor);
     let updating = state.updating.load(Relaxed);
     let (free, lowest, largest) = unsafe {
         (
@@ -289,9 +287,10 @@ async fn status(State(state): State<SharedState>, headers: HeaderMap) -> Reply {
         "admin_token_set": state.admin_token.is_some(),
         "display_enabled": *state.display_enabled.read().await,
         "mqtt_enabled": mqtt_enabled,
-        "sensor_enabled": sensor_enabled,
+        "mqtt_online": state.mqtt_online.load(Relaxed),
+        "mqtt_tls": mqtt_tls,
+        "mqtt_verified": mqtt_tls && state.config.mqtt_verify,
         "outdoor_temperature_c": outdoor,
-        "sensor_temperature_c": sensor,
         "memory": { "free": free, "lowest_free": lowest, "largest_block": largest },
     }))
 }
@@ -408,10 +407,7 @@ async fn firmware_from_url(State(state): State<SharedState>, request: Request) -
                 "Give a CA certificate or skip the certificate check, not both",
             ));
         }
-        if source.ca_pem.len() > MAX_CA_PEM_BYTES
-            || !source.ca_pem.starts_with("-----BEGIN CERTIFICATE-----")
-            || !source.ca_pem.ends_with("-----END CERTIFICATE-----")
-        {
+        if !is_certificate(&source.ca_pem, MAX_CA_PEM_BYTES) {
             return Err(ApiError::invalid(
                 "The CA certificate must be in PEM format and have at most 4096 characters",
             ));

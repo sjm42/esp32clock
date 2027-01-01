@@ -107,7 +107,7 @@ a { color: var(--accent); }
 }
 .panel.danger { border-color: var(--bad); }
 
-.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(270px, 100%), 1fr)); gap: 14px; }
+.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(270px, 100%), 1fr)); gap: 14px; }
 .cards .panel { margin: 0; }
 .cards p:last-child { margin: 0; }
 .reading { font-size: 46px; font-variant-numeric: tabular-nums; font-weight: 700; line-height: 1.1; letter-spacing: -0.03em; }

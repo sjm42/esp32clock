@@ -4,7 +4,6 @@ use std::sync::atomic::AtomicBool;
 
 use esp_idf_hal::{gpio::AnyOutputPin, spi::SPI2};
 use esp_idf_svc::nvs;
-use one_wire_bus::Address;
 
 use crate::*;
 
@@ -26,7 +25,6 @@ pub struct MyState {
     pub ap_mode: bool,
     pub config: MyConfig,
     pub admin_token: Option<TokenHash>,
-    pub onewire_addr: Address,
     pub tz: Zone,
     pub ota_slot: String,
     /// The bootloader returns to the previous firmware if a new one does not work.
@@ -44,10 +42,9 @@ pub struct MyState {
     pub ping_ip: RwLock<Option<Ipv4Addr>>,
     pub myid: RwLock<String>,
     pub display_enabled: RwLock<bool>,
+    pub mqtt_online: AtomicBool,
     pub temp: RwLock<f32>,
     pub temp_t: RwLock<i64>,
-    pub meas: RwLock<f32>,
-    pub meas_updated: RwLock<bool>,
     pub msg: RwLock<Option<String>>,
     pub reset_display: RwLock<ResetDisplayState>,
 
@@ -67,7 +64,6 @@ impl MyState {
         ap_mode: bool,
         stored: Stored,
         nvs: nvs::EspNvs<nvs::NvsDefault>,
-        onewire_addr: Address,
         tz: Zone,
         (ota_slot, unconfirmed): (String, bool),
         activity_led: gpio::PinDriver<'static, gpio::Output>,
@@ -76,7 +72,6 @@ impl MyState {
             ap_mode,
             config: stored.config,
             admin_token: stored.admin_token,
-            onewire_addr,
             tz,
             ota_slot,
             rollback: ota::bootloader_has_rollback(),
@@ -92,10 +87,9 @@ impl MyState {
             ping_ip: RwLock::new(None),
             myid: RwLock::new("esp32clock".into()),
             display_enabled: RwLock::new(true),
+            mqtt_online: false.into(),
             temp: RwLock::new(NO_TEMP),
             temp_t: RwLock::new(0),
-            meas: RwLock::new(NO_TEMP),
-            meas_updated: RwLock::new(false),
             msg: RwLock::new(None),
             reset_display: RwLock::new(ResetDisplayState::None),
             reset: RwLock::new(false),

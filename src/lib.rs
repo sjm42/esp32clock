@@ -38,7 +38,6 @@ pub use jiff::{
 #[cfg(feature = "max7219")]
 use max7219::{MAX7219, connectors::SpiConnector};
 pub use mqtt::*;
-pub use onewire::*;
 pub use serde::Deserialize;
 pub use state::*;
 pub use timezone::Zone;
@@ -127,13 +126,13 @@ pub const MONTH_FI: [&str; 12] = [
 pub const NO_TEMP: f32 = -1000.0;
 
 mod apiserver;
+mod broker;
 mod clock;
 mod config;
 mod display;
 mod font;
 mod latin9;
 mod mqtt;
-mod onewire;
 pub mod ota;
 mod state;
 pub mod timezone;

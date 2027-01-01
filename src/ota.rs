@@ -106,8 +106,9 @@ impl Drop for CaStore {
 /// Accepts any server certificate on one connection.
 ///
 /// ESP-TLS requires verification right before it calls the `crt_bundle_attach` hook, so the hook can relax it.
-/// `CONFIG_ESP_TLS_SKIP_SERVER_CERT_VERIFY` would change the default for every TLS client instead, MQTT included.
-unsafe extern "C" fn skip_verification(conf: *mut c_void) -> sys::esp_err_t {
+/// Firmware downloads and MQTT choose this separately, while `CONFIG_ESP_TLS_SKIP_SERVER_CERT_VERIFY` would change the
+/// default for both.
+pub(crate) unsafe extern "C" fn skip_verification(conf: *mut c_void) -> sys::esp_err_t {
     unsafe { sys::mbedtls_ssl_conf_authmode(conf.cast(), sys::MBEDTLS_SSL_VERIFY_NONE as c_int) };
     sys::ESP_OK
 }
