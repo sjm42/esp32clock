@@ -28,6 +28,8 @@ use tokio::{net::TcpListener, sync::Semaphore, time::timeout};
 use crate::*;
 
 const JSON_BODY_LIMIT: usize = 8 * 1024;
+const MAX_FIRMWARE_URL_BYTES: usize = 512;
+const MAX_CA_PEM_BYTES: usize = 4096;
 const MAX_CONNECTIONS: usize = 4;
 const HEADER_TIMEOUT: Duration = Duration::from_secs(10);
 const BODY_TIMEOUT: Duration = Duration::from_secs(20);
@@ -374,14 +376,34 @@ async fn discard(mut body: Body) {
 }
 
 async fn firmware_from_url(State(state): State<SharedState>, request: Request) -> Reply {
-    let source: UpdateFirmware = Box::pin(admin_json(&state, request)).await?;
-    let url = source.url.trim();
-    if !url.starts_with("http://") || url.len() > 512 {
+    let mut source: UpdateFirmware = Box::pin(admin_json(&state, request)).await?;
+    source.url = source.url.trim().to_owned();
+    source.ca_pem = source.ca_pem.trim().to_owned();
+    let https = source.url.starts_with("https://");
+    if !(https || source.url.starts_with("http://")) || source.url.len() > MAX_FIRMWARE_URL_BYTES {
         return Err(ApiError::invalid(
-            "The firmware URL must start with http:// and have at most 512 characters",
+            "The firmware URL must start with http:// or https:// and have at most 512 characters",
         ));
     }
-    let outcome = ota::download(state, url.to_owned(), source.force).map_err(conflict)?;
+    if !source.ca_pem.is_empty() {
+        if !https {
+            return Err(ApiError::invalid("A CA certificate needs an https:// URL"));
+        }
+        if source.insecure {
+            return Err(ApiError::invalid(
+                "Give a CA certificate or skip the certificate check, not both",
+            ));
+        }
+        if source.ca_pem.len() > MAX_CA_PEM_BYTES
+            || !source.ca_pem.starts_with("-----BEGIN CERTIFICATE-----")
+            || !source.ca_pem.ends_with("-----END CERTIFICATE-----")
+        {
+            return Err(ApiError::invalid(
+                "The CA certificate must be in PEM format and have at most 4096 characters",
+            ));
+        }
+    }
+    let outcome = ota::download(state, source).map_err(conflict)?;
     Box::pin(updated(outcome)).await
 }
 

@@ -262,7 +262,8 @@ input[type="text"],
 input[type="number"],
 input[type="password"],
 input[type="url"],
-select {
+select,
+textarea {
   width: 100%;
   max-width: 100%;
   border: 1px solid rgba(21, 121, 106, 0.35);
@@ -281,8 +282,16 @@ input[type="checkbox"] {
   transform: translateY(2px);
 }
 
+textarea {
+  display: block;
+  resize: vertical;
+  font-family: monospace;
+  font-size: 0.8rem;
+}
+
 input:focus-visible,
-select:focus-visible {
+select:focus-visible,
+textarea:focus-visible {
   outline: none;
   border-color: var(--accent);
   box-shadow: 0 0 0 3px rgba(21, 121, 106, 0.16);

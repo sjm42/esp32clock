@@ -370,13 +370,18 @@ onSubmit("firmware", "Updating. The display shows the progress…", async (form)
     const url = el("url").value.trim();
     const force = el("force").checked;
     if (!file && !url) throw new Error("Choose a firmware file or enter a URL");
-    if (!confirm(`Update the firmware from ${file ? file.name : url} and restart the clock?`)) return null;
+    const ca_pem = el("ca_pem").value.trim();
+    const insecure = el("insecure").checked;
+    const warning = !file && insecure && /^https:/i.test(url)
+        ? "WARNING: The server's certificate is not checked, so the clock cannot tell who sends the firmware.\n\n"
+        : "";
+    if (!confirm(`${warning}Update the firmware from ${file ? file.name : url} and restart the clock?`)) return null;
     const before = await api("status");
     const reply = file
         ? await api(`firmware?force=${force}`, {
             method: "POST", headers: {"Content-Type": "application/octet-stream"}, body: file,
         })
-        : await send("firmware/url", {url, force});
+        : await send("firmware/url", {url, ca_pem, insecure, force});
     setStatus(form, "busy", `Version ${reply.version} written. Waiting for the clock to restart…`);
     const status = await waitForRestart(before.uptime_s + 10);
     if (!status) throw new Error("The clock has not come back. It may have another address, or need a visit.");

@@ -173,8 +173,14 @@
         <form name="firmware">
             <div class="row"><label for="image">Firmware file</label>
                 <input type="file" id="image" name="image" accept=".bin,application/octet-stream"></div>
-            <div class="row"><label for="url">or HTTP URL</label>
-                <input type="url" id="url" name="url" maxlength="512" pattern="http://.*" placeholder="http://example.com/firmware.bin"></div>
+            <div class="row"><label for="url">or HTTP(S) URL</label>
+                <input type="url" id="url" name="url" maxlength="512" pattern="https?://.*" placeholder="https://example.com/firmware.bin"></div>
+            <div class="row"><label for="ca_pem">CA certificate for a private HTTPS server
+                    <small>Optional, in PEM format</small></label>
+                <textarea id="ca_pem" name="ca_pem" rows="3" maxlength="4096" spellcheck="false" autocomplete="off"></textarea></div>
+            <div class="row"><label for="insecure">Skip the TLS certificate check
+                    <small>Only for development servers. Anyone on the network path can replace the firmware.</small></label>
+                <input type="checkbox" id="insecure" name="insecure" autocomplete="off"></div>
             <div class="row"><label for="force">Allow an older version</label>
                 <input type="checkbox" id="force" name="force"></div>
             <input type="submit" value="Update">

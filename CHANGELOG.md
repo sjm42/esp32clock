@@ -6,6 +6,10 @@ routine dependency maintenance.
 
 ## Unreleased
 
+- Firmware updates from a URL work over HTTPS too. The clock checks the server against the public CAs, or against a CA
+  certificate given with the URL. The check can be skipped for one download, for self-signed servers. In the API these
+  are `ca_pem` and `insecure` of `POST /api/v1/firmware/url`. The first update to this version still needs a plain
+  `http://` URL or a file upload, as the version being replaced does the download.
 - `libc` is no longer held at 0.2.191. `esp-idf-sys` 0.39.1 builds with the current version.
 
 ## 3.0.6 — 2027-01-01

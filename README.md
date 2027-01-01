@@ -22,7 +22,7 @@ A WiFi-connected ESP32-C3 clock firmware that can drive either:
 - sunrise/sunset-based automatic day/night LED brightness adjustment
 - animated date and temperature displays :grin:
 - compact Latin-9 display text encoding, preserving Finnish characters and decimal references for unsupported characters
-- [firmware updates](#firmware-updates) from the browser or a URL, with progress on the display and rollback
+- [firmware updates](#firmware-updates) from the browser or an HTTP(S) URL, with progress on the display and rollback
 - gateway health check with automatic reboot on connectivity loss
 - short-press button entry to WiFi AP configuration mode
 - long-press button factory reset with LED feedback
@@ -206,9 +206,16 @@ so enter the token on a trusted local network. If you lose it, hold the button f
 
 ## Firmware updates
 
-In **Manage**, choose the image from `./make_ota_image` or `./make_ota_image_ws2812`, or give a plain `http://` URL.
-The display shows the progress. The clock refuses an image for the other display type, for another chip or project, an
-older version unless you allow it, and an incomplete or damaged file.
+In **Manage**, choose the image from `./make_ota_image` or `./make_ota_image_ws2812`, or give an `http://` or
+`https://` URL. The display shows the progress. The clock refuses an image for the other display type, for another chip
+or project, an older version unless you allow it, and an incomplete or damaged file.
+
+For an `https://` URL, the clock checks the server's certificate against the public CAs, which needs the time to be set.
+For a server with a CA of your own, paste the CA certificate in PEM format. It replaces the public CAs for that
+download. **Skip the TLS certificate check** accepts any certificate, such as a self-signed one. Neither is saved.
+
+> **Warning:** Without the certificate check, HTTPS protects the download no better than plain HTTP. Anyone who can
+> intercept the connection can install firmware of their own.
 
 ### Rollback
 
@@ -256,6 +263,8 @@ use `--all-features`; check the default MAX7219 build and WS2812 separately.
 - OTA migration test on each display backend: update from the previously
   installed firmware, verify reboot and preserved settings, then update again
   to exercise the other slot; a serial-flashed boot alone does not test this path
+- HTTPS OTA test: update from a server with a public certificate, from one with a private CA, and from a self-signed
+  one with the check skipped. Without the CA or the skip, the last two should show an error
 - OTA failure tests: invalid URL, HTTP 404, an interrupted upload, and the image of the
   other display type should show an error, and the clock should go on without a reboot
 - rollback test: after a USB flash, update to an image that cannot connect (for example,
@@ -284,7 +293,7 @@ body. A raw firmware upload takes `application/octet-stream`.
 | `PATCH /api/v1/settings`     | yes   | Changes the settings named in the body, and restarts             |
 | `POST /api/v1/message`       | yes   | `{"msg": "Hello world!"}`: shows a message                       |
 | `POST /api/v1/firmware`      | yes   | A firmware image as the raw body. `?force=true` allows an older version |
-| `POST /api/v1/firmware/url`  | yes   | `{"url": "http://...", "force": false}`: downloads the image     |
+| `POST /api/v1/firmware/url`  | yes   | `{"url": "https://..."}`: downloads the image. Optional: `"ca_pem": "..."`, `"insecure": true`, `"force": true` |
 | `POST /api/v1/restart`       | yes   | `{}`                                                             |
 | `POST /api/v1/factory-reset` | yes   | `{}`: erases the settings, and restarts                          |
 

@@ -15,8 +15,10 @@ CONFIG_ESP_SYSTEM_EVENT_TASK_STACK_SIZE=4096
 # This allows to use 1 ms granuality for thread sleeps (10 ms by default).
 CONFIG_FREERTOS_HZ=1000
 
-# OTA updates use plain HTTP only, so do not include the ESP x509 bundle.
-CONFIG_MBEDTLS_CERTIFICATE_BUNDLE=n
+# Firmware downloads over HTTPS check the server against the public CAs, and the validity dates, which ESP-IDF ignores
+# by default.
+CONFIG_MBEDTLS_CERTIFICATE_BUNDLE=y
+CONFIG_MBEDTLS_HAVE_TIME_DATE=y
 CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
 
 # New firmware that never gets as far as serving its web page is rolled back at the next restart. This needs the

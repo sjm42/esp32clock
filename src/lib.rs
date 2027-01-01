@@ -73,6 +73,12 @@ pub struct DisplayEnabled {
 #[derive(Debug, Deserialize)]
 pub struct UpdateFirmware {
     url: String,
+    /// Trust this CA for an https:// server, instead of the public ones.
+    #[serde(default)]
+    ca_pem: String,
+    /// Accept any certificate from an https:// server.
+    #[serde(default)]
+    insecure: bool,
     /// Accept an older version.
     #[serde(default)]
     force: bool,

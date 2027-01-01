@@ -3,7 +3,7 @@
 //! Writes a firmware image, uploaded or from a URL, to the inactive OTA slot on a thread of its own.
 
 use std::{
-    ffi::{CStr, c_char},
+    ffi::{CStr, CString, c_char, c_int, c_void},
     sync::atomic::Ordering::Relaxed,
     time::Instant,
 };
@@ -55,10 +55,18 @@ pub(crate) fn upload(
     Ok((writer, outcome))
 }
 
-pub(crate) fn download(state: Arc<Pin<Box<MyState>>>, url: String, force: bool) -> anyhow::Result<Outcome> {
+pub(crate) fn download(state: Arc<Pin<Box<MyState>>>, source: UpdateFirmware) -> anyhow::Result<Outcome> {
     start(state, move |state| {
+        let UpdateFirmware {
+            url,
+            ca_pem,
+            insecure,
+            force,
+        } = source;
         let started = Instant::now();
-        let mut connection = open(url)?;
+        // Declared first, so that it outlives the connection.
+        let ca = CaStore::load(ca_pem)?;
+        let mut connection = open(url, ca.is_some(), insecure)?;
         let size = connection.header("Content-Length").and_then(|size| size.parse().ok());
         state.ota_total.store(size.unwrap_or(0), Relaxed);
         let mut buffer = vec![0_u8; DOWNLOAD_BUFFER];
@@ -70,27 +78,86 @@ pub(crate) fn download(state: Arc<Pin<Box<MyState>>>, url: String, force: bool) 
     })
 }
 
+/// The global CA store of ESP-TLS, which only one firmware download at a time uses.
+struct CaStore;
+
+impl CaStore {
+    fn load(pem: String) -> anyhow::Result<Option<Self>> {
+        if pem.is_empty() {
+            return Ok(None);
+        }
+        let pem = CString::new(pem).context("The CA certificate contains a NUL byte")?;
+        let bytes = pem.as_bytes_with_nul();
+        // Freed even if loading fails.
+        let store = Self;
+        // SAFETY: ESP-TLS parses the certificates into memory of its own before it returns.
+        sys::esp!(unsafe { sys::esp_tls_set_global_ca_store(bytes.as_ptr(), bytes.len() as u32) })
+            .context("Could not read the CA certificate")?;
+        Ok(Some(store))
+    }
+}
+
+impl Drop for CaStore {
+    fn drop(&mut self) {
+        unsafe { sys::esp_tls_free_global_ca_store() };
+    }
+}
+
+/// Accepts any server certificate on one connection.
+///
+/// ESP-TLS requires verification right before it calls the `crt_bundle_attach` hook, so the hook can relax it.
+/// `CONFIG_ESP_TLS_SKIP_SERVER_CERT_VERIFY` would change the default for every TLS client instead, MQTT included.
+unsafe extern "C" fn skip_verification(conf: *mut c_void) -> sys::esp_err_t {
+    unsafe { sys::mbedtls_ssl_conf_authmode(conf.cast(), sys::MBEDTLS_SSL_VERIFY_NONE as c_int) };
+    sys::ESP_OK
+}
+
 /// Follows redirects with a new connection each time. ESP-IDF's client crashes if one is reused after a reply with a body.
-fn open(mut url: String) -> anyhow::Result<EspHttpConnection> {
+fn open(mut url: String, custom_ca: bool, insecure: bool) -> anyhow::Result<EspHttpConnection> {
     for _ in 0..5 {
-        ensure!(url.starts_with("http://"), "Only http:// firmware URLs are supported");
+        let https = url.starts_with("https://");
+        if https && insecure {
+            warn!("Downloading firmware without checking the server's certificate");
+        }
+        ensure!(
+            !https || insecure || clock_is_set(),
+            "The time is not set yet, and checking a certificate needs it. Try again later or upload the file"
+        );
         let mut connection = EspHttpConnection::new(&Configuration {
             timeout: Some(Duration::from_secs(20)),
             follow_redirects_policy: FollowRedirectsPolicy::FollowNone,
+            use_global_ca_store: custom_ca,
+            crt_bundle_attach: if insecure {
+                Some(skip_verification)
+            } else if custom_ca {
+                None
+            } else {
+                Some(sys::esp_crt_bundle_attach)
+            },
             buffer_size: Some(2048),
             buffer_size_tx: Some(2048),
             ..Default::default()
         })?;
         connection
             .initiate_request(Method::Get, &url, &[])
-            .context("Could not connect to the firmware server")?;
+            .context(if https && !insecure {
+                "Could not connect to the firmware server. Check its address and certificate"
+            } else {
+                "Could not connect to the firmware server"
+            })?;
         connection
             .initiate_response()
             .context("The firmware server did not respond")?;
         match connection.status() {
             200 => return Ok(connection),
             301 | 302 | 303 | 307 | 308 => {
-                url = connection.header("Location").unwrap_or_default().to_owned();
+                let next = connection.header("Location").unwrap_or_default();
+                // Never from https:// to http://.
+                ensure!(
+                    next.starts_with("https://") || !https && next.starts_with("http://"),
+                    "The firmware server redirects to an address that is not accepted: {next:?}"
+                );
+                url = next.to_owned();
             }
             status => bail!("The firmware server returned HTTP {status}"),
         }
