@@ -6,6 +6,8 @@ routine dependency maintenance.
 
 ## Unreleased
 
+## 3.2.0 — 2027-01-01
+
 - The web UI has the look of `esp32temp`, including its dark mode, with the settings grouped into cards.
 - With an admin token set, the Settings and Manage tabs and the message form appear only after unlocking.
 - Password and token fields have a button that shows their content. Saved passwords are fetched only when asked for,
